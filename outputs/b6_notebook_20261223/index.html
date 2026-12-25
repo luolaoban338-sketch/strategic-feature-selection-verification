@@ -1,0 +1,482 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Figure 4 · Risk and gain · Paired recheck</title><style>
+
+*{box-sizing:border-box}
+body{max-width:940px;margin:0 auto;padding:30px clamp(16px,5vw,46px);background:#fbfaf6;color:#1b3040;
+font:17px/1.7 'Segoe UI',Arial,sans-serif}
+a{color:#006555;text-underline-offset:.22em}a:focus-visible,summary:focus-visible{outline:3px solid #ce7c43}
+header,nav{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+header{font-size:.82rem;font-weight:700;letter-spacing:.04em;color:#18635a;border-bottom:2px solid;padding-bottom:.8em}
+header a{font-weight:500;letter-spacing:0}nav{justify-content:flex-start;gap:.4em 1.4em;font-size:.94rem}
+h1,h2{font-family:Georgia,serif;color:#152e43;line-height:1.2;letter-spacing:-.02em;text-wrap:balance}
+h1{font-size:clamp(2.1rem,5vw,3rem);margin:.1em 0 .5em}h2{font-size:clamp(1.5rem,3.4vw,2rem);margin:0 0 .5em}
+section{padding:1.7rem 0 1.6rem;border-bottom:1px solid #bdd0ce}section:last-child{border:none}
+p{max-width:77ch;margin:.65em 0 1em}strong{color:#103a4b}
+summary{cursor:pointer;color:#14605b;font-size:.9rem;font-weight:600}
+details{margin-bottom:1em}pre{overflow-x:auto;line-height:1.65;padding:16px 18px;
+font-family:Consolas,'Liberation Mono',monospace;font-size:.9rem;background:#eef3f3;border-left:3px solid #1d7569}
+details pre{background:#142e41;color:#f4f9f9;border:none;font-size:.84rem}
+#mean pre.result{background:#e3f2ea;color:#153f34}
+figure{margin:1.35rem 0 1.3rem}figcaption{font-size:.9rem;color:#456070}
+.chart{overflow-x:auto;margin:.5rem auto;background:#fff;border:1px solid #d3ddd9}
+.chart svg{display:block;width:100%;min-width:530px;font:16px 'Segoe UI',Arial,sans-serif;fill:#16384b}
+footer{font-size:.88rem;color:#526774;padding:1.2em 0}
+@media(max-width:560px){body{font-size:16px}pre{font-size:.79rem;padding:.9em}header{gap:6px}}
+@media print{body{background:#fff;font-size:11pt;padding:0}details,nav,header a,footer a{display:none}
+pre{font-size:9pt;break-inside:avoid;white-space:pre-wrap}h2,h1{break-after:avoid}section{padding:.9em 0}}
+
+</style></head><body id="top"><header><span>SFS &nbsp; / &nbsp; FIGURE 4 &nbsp; · &nbsp; REPRODUCTION</span>
+<a href="Figure4_tradeoff.ipynb" download>Download the notebook ↓</a></header><main>
+<section id="title">
+<h1>What is the price of a false approval?</h1>
+<p><strong>SFS · Figure 4 · SFS-B-261223-002</strong><br>A rule can reduce worst-case prediction error while allowing more violations of the nominal error cap. We measure both changes on the same training rounds. Then we ask how much each violation would have to cost to erase the gain.</p>
+<p>Run the cells in order with Python 3.10 or later and assertions enabled. They use only the standard library, read two local files and make no changes to either file.</p>
+<nav aria-label="Sections"><a href="#mean">Primary estimates</a><a href="#bands">Cost bands</a><a href="#events">Risk ceilings</a><a href="#scope">Limits</a></nav>
+</section>
+<section id="source">
+<h2>1. Identify the independent observations</h2>
+<p><strong>One training round is one independent observation.</strong> Its 1,024 simulated verification outcomes share the same candidates. We first average over those outcomes and then compare the rules across the 8,192 independent rounds. The separate single verification with individual labels has no role in these estimates.</p>
+<p>The first cell checks the protocol and the table of counts against the saved SHA-256 digests. Keep the study directory next to the notebook directory.</p>
+<details><summary>Show Python cell 1</summary><pre tabindex="0"><code>from hashlib import sha256
+from itertools import combinations
+from math import copysign, exp, expm1, fsum, isclose, isfinite, log, log1p, sqrt
+from pathlib import Path
+from statistics import NormalDist, fmean, stdev
+import csv
+import io
+import json
+
+if not __debug__:
+    raise RuntimeError(&quot;Keep assertions enabled&quot;)
+
+def inputs():
+    here = Path.cwd().resolve()
+    for folder in (here.parent/&quot;sfs_b6_20261223&quot;, here/&quot;sfs_b6_20261223&quot;,
+                   here/&quot;outputs&quot;/&quot;sfs_b6_20261223&quot;):
+        if (folder/&quot;protocol.json&quot;).is_file() and (folder/&quot;tables/clusters.csv&quot;).is_file():
+            return folder
+    raise FileNotFoundError(&quot;Keep the study folder beside the notebook folder.&quot;)
+
+study = inputs()
+def checked_text(name, expected):
+    data = (study/name).read_bytes()
+    assert sha256(data).hexdigest() == expected, name
+    return data.decode(&quot;utf-8-sig&quot;)
+
+cfg = json.loads(checked_text(&quot;protocol.json&quot;, &quot;66f513b9ffb8800390176307e1408443059a4e42a3d7f98a5813eaa7d7f8e9b7&quot;))
+table = csv.DictReader(io.StringIO(checked_text(&quot;tables/clusters.csv&quot;, &quot;4f14135d4d7b1c7ee9205b3c11b524cc53678ab532610df92024c6c12451edd2&quot;)))
+rows = list(table)
+assert cfg[&quot;id&quot;] == &quot;SFS-B-261223-002&quot;
+n, m = cfg[&quot;reps&quot;], cfg[&quot;nested&quot;]
+assert (n, m) == (8192, 1024) and len(rows) == n
+assert [int(r[&quot;rep&quot;]) for r in rows] == list(range(n))
+active = tuple(cfg[&quot;methods&quot;])
+assert active == (&quot;old&quot;,&quot;D70&quot;,&quot;D80&quot;,&quot;D90&quot;,&quot;D95&quot;,&quot;D100&quot;)
+rules = (*active, &quot;A&quot;)
+fields = [&quot;rep&quot;] + [k+&quot;_&quot;+loss for loss in &quot;WN&quot; for k in &quot;ASJ&quot;]
+counts = [r+&quot;_&quot;+k for r in active for k in (&quot;S&quot;,&quot;J&quot;,&quot;any&quot;,&quot;final&quot;)]
+assert len(table.fieldnames) == len(set(table.fieldnames))
+assert set(fields + counts) &lt;= set(table.fieldnames)
+print(f&quot;{cfg[&#x27;id&#x27;]}    Both inputs verified&quot;)
+print(f&quot;{n:,} independent rounds, each with {m:,} paired verifications&quot;)
+print(f&quot;{n*m:,} conditional draws per verification rule&quot;)</code></pre></details><pre tabindex="0" class="result" aria-label="Output 1">SFS-B-261223-002    Both inputs verified
+8,192 independent rounds, each with 1,024 paired verifications
+8,388,608 conditional draws per verification rule</pre>
+</section>
+<section id="estimates">
+<h2>2. Recover each rule’s losses and risks</h2>
+<p><strong>A</strong> always keeps the reference model. <strong>S</strong> is a proposal from the preselected training sample. <strong>J</strong> can use either training sample. The six verification rules check eligible proposals in the same fixed order and stop at the first rejection. The old rule uses a noise-variance lower bound. D100 uses the weighted reference residual mean square divided by 1.063626. D70 through D95 multiply that bound by 0.70 through 0.95.</p>
+<p><strong>N</strong> measures mean squared error under the nominal response. <strong>W</strong> takes the largest mean squared error across the nominal response and two separate shocks. The final S and J counts determine the final A count by subtraction. They also recover the expected W and N in each round.</p>
+<p>A false approval occurs when any approved proposal exceeds 1.01 times the reference N, allowing a numerical tolerance of 10⁻¹⁰. A later compliant choice can supersede an unsafe approval. We can reconstruct the final exceedance count from the candidate scores. We need the separate recorded count for the event that any proposal was falsely approved.</p>
+<details><summary>Show Python cell 2</summary><pre tabindex="0"><code>def count(v):
+    y = int(v)
+    assert 0 &lt;= y &lt;= m
+    return y
+
+for row in rows:
+    for key in fields[1:]:
+        row[key] = float(row[key])
+        assert isfinite(row[key]) and row[key] &gt;= 0
+    for key in counts:
+        row[key] = count(row[key])
+    assert all(row[c+&quot;_W&quot;] &gt;= row[c+&quot;_N&quot;] for c in &quot;ASJ&quot;)
+    cap = row[&quot;A_N&quot;]*(1+cfg[&quot;cap&quot;]) + cfg[&quot;over_tolerance&quot;]
+    for rule in active:
+        s, j, any_bad, final_bad = (row[rule+&quot;_&quot;+x] for x in (&quot;S&quot;,&quot;J&quot;,&quot;any&quot;,&quot;final&quot;))
+        assert 0 &lt;= final_bad &lt;= any_bad &lt;= s+j &lt;= m
+        assert final_bad == s*(row[&quot;S_N&quot;] &gt; cap) + j*(row[&quot;J_N&quot;] &gt; cap)
+    # With larger scale, the sequence of approvals can only expand.
+    for a, b in zip(active[1:], active[2:]):
+        assert row[a+&quot;_any&quot;] &lt;= row[b+&quot;_any&quot;]
+        assert row[a+&quot;_S&quot;]+row[a+&quot;_J&quot;] &lt;= row[b+&quot;_S&quot;]+row[b+&quot;_J&quot;]
+
+def extract(rule, loss):
+    if rule == &quot;A&quot;:
+        return [x[&quot;A_&quot;+loss] for x in rows]
+    return [fsum(((m-x[rule+&quot;_S&quot;]-x[rule+&quot;_J&quot;])*x[&quot;A_&quot;+loss],
+                  x[rule+&quot;_S&quot;]*x[&quot;S_&quot;+loss], x[rule+&quot;_J&quot;]*x[&quot;J_&quot;+loss]))/m
+            for x in rows]
+
+W = {r:extract(r,&quot;W&quot;) for r in rules}
+N = {r:extract(r,&quot;N&quot;) for r in rules}
+risk = {r:[x[r+&quot;_any&quot;]/m for x in rows] for r in active}
+final = {r:[x[r+&quot;_final&quot;]/m for x in rows] for r in active}
+risk[&quot;A&quot;] = final[&quot;A&quot;] = [0.0]*n
+mu = {r:fmean(W[r]) for r in rules}
+prob = {r:fmean(risk[r]) for r in rules}
+print(&quot;Rule     Mean W       Mean N    Any per 10k   Final per 10k   A chosen&quot;)
+for r in rules:
+    keep = 1 if r==&quot;A&quot; else 1-fmean(x[r+&quot;_S&quot;]+x[r+&quot;_J&quot;] for x in rows)/m
+    print(f&quot;{r:5} {mu[r]:11.8f}  {fmean(N[r]):11.8f}    {prob[r]*1e4:9.4f}&quot;
+          f&quot;       {fmean(final[r])*1e4:9.4f}  {keep:9.3%}&quot;)</code></pre></details><pre tabindex="0" class="result" aria-label="Output 2">Rule     Mean W       Mean N    Any per 10k   Final per 10k   A chosen
+old    0.21831529   0.20391977       0.3695          0.2980    56.071%
+D70    0.21826132   0.20390549       0.5567          0.4458    54.624%
+D80    0.21820880   0.20389405       0.9000          0.7081    53.143%
+D90    0.21816036   0.20388516       1.5020          1.1659    51.684%
+D95    0.21813682   0.20388137       1.9145          1.4853    50.967%
+D100   0.21811437   0.20387834       2.4939          1.9574    50.266%
+A      0.22119809   0.20576564       0.0000          0.0000   100.000%</pre>
+</section>
+<section id="mean">
+<h2>3. Compare D100 with the old rule</h2>
+<p>The two primary estimates have different signs by design. <strong>G = W(old) − W(D100)</strong> measures the gain in worst-case prediction error. <strong>Δ = risk(D100) − risk(old)</strong> measures the increase in false approvals. A positive G favors D100 and a positive Δ indicates a cost.</p>
+<p>Calculate each contrast within the same training round. The Monte Carlo standard error is the sample standard deviation of the 8,192 contrasts divided by √8,192. The two separate 97.5% normal intervals give approximate 95% joint coverage by the Bonferroni inequality. We require a positive lower endpoint, positive variance and at least 30 nonzero round differences to report a positive direction.</p>
+<details><summary>Show Python cell 3</summary><pre tabindex="0"><code>def subtract(xs, ys):
+    return [x-y for x,y in zip(xs,ys,strict=True)]
+
+def mcse(x):
+    assert len(x) == n
+    return stdev(x)/sqrt(n)
+
+gain = subtract(W[&quot;old&quot;], W[&quot;D100&quot;])
+extra = subtract(risk[&quot;D100&quot;], risk[&quot;old&quot;])
+z_primary = NormalDist().inv_cdf(1-.05/4)
+for label, values, target in [
+    (&quot;G&quot;, gain, cfg[&quot;target_halfwidth&quot;]),
+    (&quot;Δ&quot;, extra, cfg[&quot;target_risk_halfwidth&quot;])
+]:
+    estimate, se = fmean(values), mcse(values)
+    half = z_primary*se
+    lo, hi = estimate-half, estimate+half
+    nz = sum(x != 0 for x in values)
+    print(f&quot;{label}   mean {estimate:+.9f}    SE {se:.9f}    nonzero rounds {nz:,}&quot;)
+    if nz &gt;= 30 and se:
+        print(f&quot;    97.5% interval [{lo:+.9f}, {hi:+.9f}]&quot;)
+        print(f&quot;    Half-width {half:.9f}    target {target:.6f}&quot;)
+    if nz &lt; 30 or not se:
+        print(&quot;    Direction withheld under the sparsity or variance rule.&quot;)
+    elif lo &gt; 0:
+        print(&quot;    Supports a gain.&quot; if label==&quot;G&quot; else &quot;    Supports additional risk.&quot;)
+    else:
+        print(&quot;    Positive direction not established.&quot;)
+print(f&quot;Relative reduction in W        {fmean(gain)/mu[&#x27;old&#x27;]:+.4%}&quot;)
+print(f&quot;Extra false approvals per 10k   {1e4*fmean(extra):+.4f}&quot;)</code></pre></details><pre tabindex="0" class="result" aria-label="Output 3">G   mean +0.000200916    SE 0.000007711    nonzero rounds 2,910
+    97.5% interval [+0.000183632, +0.000218199]
+    Half-width 0.000017284    target 0.000050
+    Supports a gain.
+Δ   mean +0.000212431    SE 0.000015064    nonzero rounds 320
+    97.5% interval [+0.000178667, +0.000246195]
+    Half-width 0.000033764    target 0.000100
+    Supports additional risk.
+Relative reduction in W        +0.0920%
+Extra false approvals per 10k   +2.1243</pre>
+</section>
+<section id="cost">
+<h2>4. Translate risk into a loss</h2>
+<p>Let <strong>c</strong> be the cost in W units of a verification sequence with at least one false approval. It is charged once, even if two proposals violate the cap. The loss line for a rule is <strong>mean W + c × risk</strong>. Its intercept is prediction error and its slope is the probability of any false approval. A is horizontal.</p>
+<p>A line is best at the point estimate wherever it lies below every other line. Each pair of lines supplies a linear constraint on c. Intersecting those constraints over the prespecified range from 0 to 10 gives the intervals below. Two rules can tie at a boundary. These intervals describe estimated loss, before allowing for uncertainty.</p>
+<details><summary>Show Python cell 4</summary><pre tabindex="0"><code>costs = cfg[&quot;costs&quot;]
+left, right = min(costs), max(costs)
+assert (left,right) == (0,10)
+
+def loss(r, c):
+    return mu[r] + c*prob[r]
+
+def best_range(r):
+    lo, hi = left, right
+    for s in rules:
+        slope = prob[r]-prob[s]
+        margin = mu[s]-mu[r]
+        if slope &gt; 0:
+            hi = min(hi, margin/slope)
+        elif slope &lt; 0:
+            lo = max(lo, margin/slope)
+        elif margin &lt; 0:
+            return None
+    return (lo,hi) if lo &lt;= hi else None
+
+print(&quot;Rule    Intercept        Slope        Lowest estimated loss for c&quot;)
+for rule in rules:
+    region = best_range(rule)
+    where = &quot;No interval&quot;
+    if region:
+        lo, hi = region
+        where = f&quot;[{lo:.6f}, {hi:.6f}]&quot;
+        for c in (lo,(lo+hi)/2,hi):
+            assert loss(rule,c) &lt;= min(loss(s,c) for s in rules) + 1e-14
+    print(f&quot;{rule:5} {mu[rule]:12.9f}  {prob[rule]:12.9f}   {where}&quot;)</code></pre></details><pre tabindex="0" class="result" aria-label="Output 4">Rule    Intercept        Slope        Lowest estimated loss for c
+old    0.218315290   0.000036955   [2.883782, 10.000000]
+D70    0.218261317   0.000055671   [1.529622, 2.883782]
+D80    0.218208802   0.000090003   [0.804685, 1.529622]
+D90    0.218160359   0.000150204   [0.570779, 0.804685]
+D95    0.218136817   0.000191450   [0.387368, 0.570779]
+D100   0.218114374   0.000249386   [0.000000, 0.387368]
+A      0.221198092   0.000000000   No interval</pre>
+</section>
+<section id="bands">
+<h2>5. Account for uncertainty across costs and rules</h2>
+<p>For a pair a, b, use the paired loss difference <strong>L(a) − L(b) = X + cY</strong>, where X is the difference in W and Y the difference in any false approval risk. Estimate the covariance matrix of the two means from round differences, retaining their covariance. The projected variance at c is Vxx + 2cVxy + c²Vyy.</p>
+<p>There are 21 pairs among the seven rules. For each pair we project one two-dimensional normal confidence ellipse onto every cost direction, using radius √[−2 log(0.05/21)]. The resulting bands give approximate 95% simultaneous coverage over all pairs and costs under the large-sample assumptions. A comparison requires at least 30 nonzero round differences and positive variance in each component, plus positive projected variance at the given cost.</p>
+<figure><div class="chart" tabindex="0" aria-label="Scroll to view full chart"><svg viewBox="0 0 760 344" role="img" aria-labelledby="plot-head plot-desc"><title id="plot-head">Old loss minus D100 loss over the cost range</title><desc id="plot-desc">The solid line is the estimated difference. The shaded band shows uncertainty across 21 pairs and costs. Positive values favor D100. Selected values appear in the table below.</desc><text x="73" y="22" font-weight="600">Old loss − D100 loss, in units of 0.0001</text><path d="M73 270.00h640" stroke="#d3ddd9"/><text x="62" y="275.00" text-anchor="end">-25</text><path d="M73 231.67h640" stroke="#d3ddd9"/><text x="62" y="236.67" text-anchor="end">-20</text><path d="M73 193.33h640" stroke="#d3ddd9"/><text x="62" y="198.33" text-anchor="end">-15</text><path d="M73 155.00h640" stroke="#d3ddd9"/><text x="62" y="160.00" text-anchor="end">-10</text><path d="M73 116.67h640" stroke="#d3ddd9"/><text x="62" y="121.67" text-anchor="end">-5</text><path d="M73 78.33h640" stroke="#d3ddd9"/><text x="62" y="83.33" text-anchor="end">0</text><path d="M73 40.00h640" stroke="#d3ddd9"/><text x="62" y="45.00" text-anchor="end">5</text><polygon points="73.00,64.98 74.60,65.40 76.20,65.82 77.80,66.24 79.40,66.67 81.00,67.10 82.60,67.53 84.20,67.97 85.80,68.42 87.40,68.87 89.00,69.32 90.60,69.78 92.20,70.23 93.80,70.70 95.40,71.16 97.00,71.63 98.60,72.10 100.20,72.57 101.80,73.04 103.40,73.52 105.00,74.00 106.60,74.47 108.20,74.96 109.80,75.44 111.40,75.92 113.00,76.41 114.60,76.89 116.20,77.38 117.80,77.87 119.40,78.36 121.00,78.85 122.60,79.34 124.20,79.83 125.80,80.32 127.40,80.82 129.00,81.31 130.60,81.81 132.20,82.30 133.80,82.80 135.40,83.29 137.00,83.79 138.60,84.29 140.20,84.78 141.80,85.28 143.40,85.78 145.00,86.28 146.60,86.78 148.20,87.28 149.80,87.78 151.40,88.28 153.00,88.78 154.60,89.28 156.20,89.78 157.80,90.28 159.40,90.78 161.00,91.28 162.60,91.78 164.20,92.28 165.80,92.79 167.40,93.29 169.00,93.79 170.60,94.29 172.20,94.79 173.80,95.30 175.40,95.80 177.00,96.30 178.60,96.81 180.20,97.31 181.80,97.81 183.40,98.32 185.00,98.82 186.60,99.32 188.20,99.83 189.80,100.33 191.40,100.83 193.00,101.34 194.60,101.84 196.20,102.35 197.80,102.85 199.40,103.35 201.00,103.86 202.60,104.36 204.20,104.87 205.80,105.37 207.40,105.88 209.00,106.38 210.60,106.89 212.20,107.39 213.80,107.90 215.40,108.40 217.00,108.91 218.60,109.41 220.20,109.92 221.80,110.42 223.40,110.93 225.00,111.43 226.60,111.94 228.20,112.44 229.80,112.95 231.40,113.45 233.00,113.96 234.60,114.47 236.20,114.97 237.80,115.48 239.40,115.98 241.00,116.49 242.60,116.99 244.20,117.50 245.80,118.00 247.40,118.51 249.00,119.02 250.60,119.52 252.20,120.03 253.80,120.53 255.40,121.04 257.00,121.55 258.60,122.05 260.20,122.56 261.80,123.06 263.40,123.57 265.00,124.08 266.60,124.58 268.20,125.09 269.80,125.59 271.40,126.10 273.00,126.61 274.60,127.11 276.20,127.62 277.80,128.13 279.40,128.63 281.00,129.14 282.60,129.64 284.20,130.15 285.80,130.66 287.40,131.16 289.00,131.67 290.60,132.18 292.20,132.68 293.80,133.19 295.40,133.70 297.00,134.20 298.60,134.71 300.20,135.22 301.80,135.72 303.40,136.23 305.00,136.73 306.60,137.24 308.20,137.75 309.80,138.25 311.40,138.76 313.00,139.27 314.60,139.77 316.20,140.28 317.80,140.79 319.40,141.29 321.00,141.80 322.60,142.31 324.20,142.81 325.80,143.32 327.40,143.83 329.00,144.33 330.60,144.84 332.20,145.35 333.80,145.85 335.40,146.36 337.00,146.87 338.60,147.37 340.20,147.88 341.80,148.39 343.40,148.89 345.00,149.40 346.60,149.91 348.20,150.42 349.80,150.92 351.40,151.43 353.00,151.94 354.60,152.44 356.20,152.95 357.80,153.46 359.40,153.96 361.00,154.47 362.60,154.98 364.20,155.48 365.80,155.99 367.40,156.50 369.00,157.00 370.60,157.51 372.20,158.02 373.80,158.53 375.40,159.03 377.00,159.54 378.60,160.05 380.20,160.55 381.80,161.06 383.40,161.57 385.00,162.07 386.60,162.58 388.20,163.09 389.80,163.59 391.40,164.10 393.00,164.61 394.60,165.12 396.20,165.62 397.80,166.13 399.40,166.64 401.00,167.14 402.60,167.65 404.20,168.16 405.80,168.66 407.40,169.17 409.00,169.68 410.60,170.19 412.20,170.69 413.80,171.20 415.40,171.71 417.00,172.21 418.60,172.72 420.20,173.23 421.80,173.74 423.40,174.24 425.00,174.75 426.60,175.26 428.20,175.76 429.80,176.27 431.40,176.78 433.00,177.29 434.60,177.79 436.20,178.30 437.80,178.81 439.40,179.31 441.00,179.82 442.60,180.33 444.20,180.83 445.80,181.34 447.40,181.85 449.00,182.36 450.60,182.86 452.20,183.37 453.80,183.88 455.40,184.38 457.00,184.89 458.60,185.40 460.20,185.91 461.80,186.41 463.40,186.92 465.00,187.43 466.60,187.93 468.20,188.44 469.80,188.95 471.40,189.46 473.00,189.96 474.60,190.47 476.20,190.98 477.80,191.49 479.40,191.99 481.00,192.50 482.60,193.01 484.20,193.51 485.80,194.02 487.40,194.53 489.00,195.04 490.60,195.54 492.20,196.05 493.80,196.56 495.40,197.06 497.00,197.57 498.60,198.08 500.20,198.59 501.80,199.09 503.40,199.60 505.00,200.11 506.60,200.61 508.20,201.12 509.80,201.63 511.40,202.14 513.00,202.64 514.60,203.15 516.20,203.66 517.80,204.17 519.40,204.67 521.00,205.18 522.60,205.69 524.20,206.19 525.80,206.70 527.40,207.21 529.00,207.72 530.60,208.22 532.20,208.73 533.80,209.24 535.40,209.75 537.00,210.25 538.60,210.76 540.20,211.27 541.80,211.77 543.40,212.28 545.00,212.79 546.60,213.30 548.20,213.80 549.80,214.31 551.40,214.82 553.00,215.33 554.60,215.83 556.20,216.34 557.80,216.85 559.40,217.35 561.00,217.86 562.60,218.37 564.20,218.88 565.80,219.38 567.40,219.89 569.00,220.40 570.60,220.91 572.20,221.41 573.80,221.92 575.40,222.43 577.00,222.93 578.60,223.44 580.20,223.95 581.80,224.46 583.40,224.96 585.00,225.47 586.60,225.98 588.20,226.49 589.80,226.99 591.40,227.50 593.00,228.01 594.60,228.52 596.20,229.02 597.80,229.53 599.40,230.04 601.00,230.54 602.60,231.05 604.20,231.56 605.80,232.07 607.40,232.57 609.00,233.08 610.60,233.59 612.20,234.10 613.80,234.60 615.40,235.11 617.00,235.62 618.60,236.13 620.20,236.63 621.80,237.14 623.40,237.65 625.00,238.15 626.60,238.66 628.20,239.17 629.80,239.68 631.40,240.18 633.00,240.69 634.60,241.20 636.20,241.71 637.80,242.21 639.40,242.72 641.00,243.23 642.60,243.74 644.20,244.24 645.80,244.75 647.40,245.26 649.00,245.76 650.60,246.27 652.20,246.78 653.80,247.29 655.40,247.79 657.00,248.30 658.60,248.81 660.20,249.32 661.80,249.82 663.40,250.33 665.00,250.84 666.60,251.35 668.20,251.85 669.80,252.36 671.40,252.87 673.00,253.37 674.60,253.88 676.20,254.39 677.80,254.90 679.40,255.40 681.00,255.91 682.60,256.42 684.20,256.93 685.80,257.43 687.40,257.94 689.00,258.45 690.60,258.96 692.20,259.46 693.80,259.97 695.40,260.48 697.00,260.99 698.60,261.49 700.20,262.00 701.80,262.51 703.40,263.01 705.00,263.52 706.60,264.03 708.20,264.54 709.80,265.04 711.40,265.55 713.00,266.06 713.00,185.53 711.40,185.22 709.80,184.91 708.20,184.61 706.60,184.30 705.00,183.99 703.40,183.69 701.80,183.38 700.20,183.07 698.60,182.77 697.00,182.46 695.40,182.15 693.80,181.84 692.20,181.54 690.60,181.23 689.00,180.92 687.40,180.62 685.80,180.31 684.20,180.00 682.60,179.70 681.00,179.39 679.40,179.08 677.80,178.78 676.20,178.47 674.60,178.16 673.00,177.85 671.40,177.55 669.80,177.24 668.20,176.93 666.60,176.63 665.00,176.32 663.40,176.01 661.80,175.71 660.20,175.40 658.60,175.09 657.00,174.78 655.40,174.48 653.80,174.17 652.20,173.86 650.60,173.56 649.00,173.25 647.40,172.94 645.80,172.64 644.20,172.33 642.60,172.02 641.00,171.71 639.40,171.41 637.80,171.10 636.20,170.79 634.60,170.49 633.00,170.18 631.40,169.87 629.80,169.57 628.20,169.26 626.60,168.95 625.00,168.65 623.40,168.34 621.80,168.03 620.20,167.72 618.60,167.42 617.00,167.11 615.40,166.80 613.80,166.50 612.20,166.19 610.60,165.88 609.00,165.58 607.40,165.27 605.80,164.96 604.20,164.65 602.60,164.35 601.00,164.04 599.40,163.73 597.80,163.43 596.20,163.12 594.60,162.81 593.00,162.51 591.40,162.20 589.80,161.89 588.20,161.58 586.60,161.28 585.00,160.97 583.40,160.66 581.80,160.36 580.20,160.05 578.60,159.74 577.00,159.44 575.40,159.13 573.80,158.82 572.20,158.51 570.60,158.21 569.00,157.90 567.40,157.59 565.80,157.29 564.20,156.98 562.60,156.67 561.00,156.36 559.40,156.06 557.80,155.75 556.20,155.44 554.60,155.14 553.00,154.83 551.40,154.52 549.80,154.22 548.20,153.91 546.60,153.60 545.00,153.29 543.40,152.99 541.80,152.68 540.20,152.37 538.60,152.07 537.00,151.76 535.40,151.45 533.80,151.15 532.20,150.84 530.60,150.53 529.00,150.22 527.40,149.92 525.80,149.61 524.20,149.30 522.60,149.00 521.00,148.69 519.40,148.38 517.80,148.07 516.20,147.77 514.60,147.46 513.00,147.15 511.40,146.85 509.80,146.54 508.20,146.23 506.60,145.92 505.00,145.62 503.40,145.31 501.80,145.00 500.20,144.70 498.60,144.39 497.00,144.08 495.40,143.78 493.80,143.47 492.20,143.16 490.60,142.85 489.00,142.55 487.40,142.24 485.80,141.93 484.20,141.63 482.60,141.32 481.00,141.01 479.40,140.70 477.80,140.40 476.20,140.09 474.60,139.78 473.00,139.48 471.40,139.17 469.80,138.86 468.20,138.55 466.60,138.25 465.00,137.94 463.40,137.63 461.80,137.33 460.20,137.02 458.60,136.71 457.00,136.40 455.40,136.10 453.80,135.79 452.20,135.48 450.60,135.18 449.00,134.87 447.40,134.56 445.80,134.25 444.20,133.95 442.60,133.64 441.00,133.33 439.40,133.03 437.80,132.72 436.20,132.41 434.60,132.10 433.00,131.80 431.40,131.49 429.80,131.18 428.20,130.87 426.60,130.57 425.00,130.26 423.40,129.95 421.80,129.65 420.20,129.34 418.60,129.03 417.00,128.72 415.40,128.42 413.80,128.11 412.20,127.80 410.60,127.49 409.00,127.19 407.40,126.88 405.80,126.57 404.20,126.27 402.60,125.96 401.00,125.65 399.40,125.34 397.80,125.04 396.20,124.73 394.60,124.42 393.00,124.11 391.40,123.81 389.80,123.50 388.20,123.19 386.60,122.89 385.00,122.58 383.40,122.27 381.80,121.96 380.20,121.66 378.60,121.35 377.00,121.04 375.40,120.73 373.80,120.43 372.20,120.12 370.60,119.81 369.00,119.50 367.40,119.20 365.80,118.89 364.20,118.58 362.60,118.27 361.00,117.97 359.40,117.66 357.80,117.35 356.20,117.04 354.60,116.74 353.00,116.43 351.40,116.12 349.80,115.81 348.20,115.51 346.60,115.20 345.00,114.89 343.40,114.58 341.80,114.28 340.20,113.97 338.60,113.66 337.00,113.35 335.40,113.05 333.80,112.74 332.20,112.43 330.60,112.12 329.00,111.82 327.40,111.51 325.80,111.20 324.20,110.89 322.60,110.59 321.00,110.28 319.40,109.97 317.80,109.66 316.20,109.36 314.60,109.05 313.00,108.74 311.40,108.43 309.80,108.12 308.20,107.82 306.60,107.51 305.00,107.20 303.40,106.89 301.80,106.59 300.20,106.28 298.60,105.97 297.00,105.66 295.40,105.35 293.80,105.05 292.20,104.74 290.60,104.43 289.00,104.12 287.40,103.81 285.80,103.51 284.20,103.20 282.60,102.89 281.00,102.58 279.40,102.27 277.80,101.97 276.20,101.66 274.60,101.35 273.00,101.04 271.40,100.73 269.80,100.43 268.20,100.12 266.60,99.81 265.00,99.50 263.40,99.19 261.80,98.89 260.20,98.58 258.60,98.27 257.00,97.96 255.40,97.65 253.80,97.34 252.20,97.04 250.60,96.73 249.00,96.42 247.40,96.11 245.80,95.80 244.20,95.49 242.60,95.18 241.00,94.88 239.40,94.57 237.80,94.26 236.20,93.95 234.60,93.64 233.00,93.33 231.40,93.02 229.80,92.71 228.20,92.41 226.60,92.10 225.00,91.79 223.40,91.48 221.80,91.17 220.20,90.86 218.60,90.55 217.00,90.24 215.40,89.93 213.80,89.62 212.20,89.31 210.60,89.00 209.00,88.69 207.40,88.38 205.80,88.08 204.20,87.77 202.60,87.46 201.00,87.15 199.40,86.84 197.80,86.53 196.20,86.22 194.60,85.91 193.00,85.60 191.40,85.29 189.80,84.97 188.20,84.66 186.60,84.35 185.00,84.04 183.40,83.73 181.80,83.42 180.20,83.11 178.60,82.80 177.00,82.49 175.40,82.18 173.80,81.86 172.20,81.55 170.60,81.24 169.00,80.93 167.40,80.62 165.80,80.30 164.20,79.99 162.60,79.68 161.00,79.37 159.40,79.05 157.80,78.74 156.20,78.43 154.60,78.11 153.00,77.80 151.40,77.49 149.80,77.17 148.20,76.86 146.60,76.54 145.00,76.23 143.40,75.91 141.80,75.59 140.20,75.28 138.60,74.96 137.00,74.64 135.40,74.33 133.80,74.01 132.20,73.69 130.60,73.37 129.00,73.05 127.40,72.73 125.80,72.41 124.20,72.09 122.60,71.76 121.00,71.44 119.40,71.12 117.80,70.79 116.20,70.47 114.60,70.14 113.00,69.81 111.40,69.48 109.80,69.15 108.20,68.82 106.60,68.49 105.00,68.15 103.40,67.81 101.80,67.48 100.20,67.14 98.60,66.79 97.00,66.45 95.40,66.10 93.80,65.75 92.20,65.40 90.60,65.04 89.00,64.68 87.40,64.32 85.80,63.95 84.20,63.59 82.60,63.21 81.00,62.83 79.40,62.45 77.80,62.06 76.20,61.67 74.60,61.28 73.00,60.88" fill="#a0d8c9" fill-opacity=".7"/><path d="M73 78.33h640" stroke="#8f4222" stroke-dasharray="6 4" stroke-width="1.8"/><polyline points="73.00,62.93 74.60,63.34 76.20,63.74 77.80,64.15 79.40,64.56 81.00,64.97 82.60,65.37 84.20,65.78 85.80,66.19 87.40,66.59 89.00,67.00 90.60,67.41 92.20,67.82 93.80,68.22 95.40,68.63 97.00,69.04 98.60,69.44 100.20,69.85 101.80,70.26 103.40,70.67 105.00,71.07 106.60,71.48 108.20,71.89 109.80,72.29 111.40,72.70 113.00,73.11 114.60,73.52 116.20,73.92 117.80,74.33 119.40,74.74 121.00,75.14 122.60,75.55 124.20,75.96 125.80,76.37 127.40,76.77 129.00,77.18 130.60,77.59 132.20,77.99 133.80,78.40 135.40,78.81 137.00,79.22 138.60,79.62 140.20,80.03 141.80,80.44 143.40,80.84 145.00,81.25 146.60,81.66 148.20,82.07 149.80,82.47 151.40,82.88 153.00,83.29 154.60,83.69 156.20,84.10 157.80,84.51 159.40,84.92 161.00,85.32 162.60,85.73 164.20,86.14 165.80,86.55 167.40,86.95 169.00,87.36 170.60,87.77 172.20,88.17 173.80,88.58 175.40,88.99 177.00,89.40 178.60,89.80 180.20,90.21 181.80,90.62 183.40,91.02 185.00,91.43 186.60,91.84 188.20,92.25 189.80,92.65 191.40,93.06 193.00,93.47 194.60,93.87 196.20,94.28 197.80,94.69 199.40,95.10 201.00,95.50 202.60,95.91 204.20,96.32 205.80,96.72 207.40,97.13 209.00,97.54 210.60,97.95 212.20,98.35 213.80,98.76 215.40,99.17 217.00,99.57 218.60,99.98 220.20,100.39 221.80,100.80 223.40,101.20 225.00,101.61 226.60,102.02 228.20,102.42 229.80,102.83 231.40,103.24 233.00,103.65 234.60,104.05 236.20,104.46 237.80,104.87 239.40,105.27 241.00,105.68 242.60,106.09 244.20,106.50 245.80,106.90 247.40,107.31 249.00,107.72 250.60,108.12 252.20,108.53 253.80,108.94 255.40,109.35 257.00,109.75 258.60,110.16 260.20,110.57 261.80,110.97 263.40,111.38 265.00,111.79 266.60,112.20 268.20,112.60 269.80,113.01 271.40,113.42 273.00,113.82 274.60,114.23 276.20,114.64 277.80,115.05 279.40,115.45 281.00,115.86 282.60,116.27 284.20,116.67 285.80,117.08 287.40,117.49 289.00,117.90 290.60,118.30 292.20,118.71 293.80,119.12 295.40,119.52 297.00,119.93 298.60,120.34 300.20,120.75 301.80,121.15 303.40,121.56 305.00,121.97 306.60,122.38 308.20,122.78 309.80,123.19 311.40,123.60 313.00,124.00 314.60,124.41 316.20,124.82 317.80,125.23 319.40,125.63 321.00,126.04 322.60,126.45 324.20,126.85 325.80,127.26 327.40,127.67 329.00,128.08 330.60,128.48 332.20,128.89 333.80,129.30 335.40,129.70 337.00,130.11 338.60,130.52 340.20,130.93 341.80,131.33 343.40,131.74 345.00,132.15 346.60,132.55 348.20,132.96 349.80,133.37 351.40,133.78 353.00,134.18 354.60,134.59 356.20,135.00 357.80,135.40 359.40,135.81 361.00,136.22 362.60,136.63 364.20,137.03 365.80,137.44 367.40,137.85 369.00,138.25 370.60,138.66 372.20,139.07 373.80,139.48 375.40,139.88 377.00,140.29 378.60,140.70 380.20,141.10 381.80,141.51 383.40,141.92 385.00,142.33 386.60,142.73 388.20,143.14 389.80,143.55 391.40,143.95 393.00,144.36 394.60,144.77 396.20,145.18 397.80,145.58 399.40,145.99 401.00,146.40 402.60,146.80 404.20,147.21 405.80,147.62 407.40,148.03 409.00,148.43 410.60,148.84 412.20,149.25 413.80,149.65 415.40,150.06 417.00,150.47 418.60,150.88 420.20,151.28 421.80,151.69 423.40,152.10 425.00,152.50 426.60,152.91 428.20,153.32 429.80,153.73 431.40,154.13 433.00,154.54 434.60,154.95 436.20,155.35 437.80,155.76 439.40,156.17 441.00,156.58 442.60,156.98 444.20,157.39 445.80,157.80 447.40,158.21 449.00,158.61 450.60,159.02 452.20,159.43 453.80,159.83 455.40,160.24 457.00,160.65 458.60,161.06 460.20,161.46 461.80,161.87 463.40,162.28 465.00,162.68 466.60,163.09 468.20,163.50 469.80,163.91 471.40,164.31 473.00,164.72 474.60,165.13 476.20,165.53 477.80,165.94 479.40,166.35 481.00,166.76 482.60,167.16 484.20,167.57 485.80,167.98 487.40,168.38 489.00,168.79 490.60,169.20 492.20,169.61 493.80,170.01 495.40,170.42 497.00,170.83 498.60,171.23 500.20,171.64 501.80,172.05 503.40,172.46 505.00,172.86 506.60,173.27 508.20,173.68 509.80,174.08 511.40,174.49 513.00,174.90 514.60,175.31 516.20,175.71 517.80,176.12 519.40,176.53 521.00,176.93 522.60,177.34 524.20,177.75 525.80,178.16 527.40,178.56 529.00,178.97 530.60,179.38 532.20,179.78 533.80,180.19 535.40,180.60 537.00,181.01 538.60,181.41 540.20,181.82 541.80,182.23 543.40,182.63 545.00,183.04 546.60,183.45 548.20,183.86 549.80,184.26 551.40,184.67 553.00,185.08 554.60,185.48 556.20,185.89 557.80,186.30 559.40,186.71 561.00,187.11 562.60,187.52 564.20,187.93 565.80,188.33 567.40,188.74 569.00,189.15 570.60,189.56 572.20,189.96 573.80,190.37 575.40,190.78 577.00,191.18 578.60,191.59 580.20,192.00 581.80,192.41 583.40,192.81 585.00,193.22 586.60,193.63 588.20,194.04 589.80,194.44 591.40,194.85 593.00,195.26 594.60,195.66 596.20,196.07 597.80,196.48 599.40,196.89 601.00,197.29 602.60,197.70 604.20,198.11 605.80,198.51 607.40,198.92 609.00,199.33 610.60,199.74 612.20,200.14 613.80,200.55 615.40,200.96 617.00,201.36 618.60,201.77 620.20,202.18 621.80,202.59 623.40,202.99 625.00,203.40 626.60,203.81 628.20,204.21 629.80,204.62 631.40,205.03 633.00,205.44 634.60,205.84 636.20,206.25 637.80,206.66 639.40,207.06 641.00,207.47 642.60,207.88 644.20,208.29 645.80,208.69 647.40,209.10 649.00,209.51 650.60,209.91 652.20,210.32 653.80,210.73 655.40,211.14 657.00,211.54 658.60,211.95 660.20,212.36 661.80,212.76 663.40,213.17 665.00,213.58 666.60,213.99 668.20,214.39 669.80,214.80 671.40,215.21 673.00,215.61 674.60,216.02 676.20,216.43 677.80,216.84 679.40,217.24 681.00,217.65 682.60,218.06 684.20,218.46 685.80,218.87 687.40,219.28 689.00,219.69 690.60,220.09 692.20,220.50 693.80,220.91 695.40,221.31 697.00,221.72 698.60,222.13 700.20,222.54 701.80,222.94 703.40,223.35 705.00,223.76 706.60,224.16 708.20,224.57 709.80,224.98 711.40,225.39 713.00,225.79" fill="none" stroke="#005d54" stroke-width="3"/><text x="73" y="295" text-anchor="middle">0</text><text x="137" y="295" text-anchor="middle">1</text><text x="201" y="295" text-anchor="middle">2</text><text x="265" y="295" text-anchor="middle">3</text><text x="329" y="295" text-anchor="middle">4</text><text x="393" y="295" text-anchor="middle">5</text><text x="457" y="295" text-anchor="middle">6</text><text x="521" y="295" text-anchor="middle">7</text><text x="585" y="295" text-anchor="middle">8</text><text x="649" y="295" text-anchor="middle">9</text><text x="713" y="295" text-anchor="middle">10</text><text x="393" y="329" text-anchor="middle">Cost of one false approval in W units</text></svg></div><figcaption>Above the dashed zero line, D100 has lower loss. The shaded area is the simultaneous band. Where it crosses zero, the comparison remains unresolved.</figcaption></figure>
+<details><summary>Show Python cell 5</summary><pre tabindex="0"><code>pairs = list(combinations(rules,2))
+assert len(pairs) == 21
+q = sqrt(-2*log(.05/len(pairs)))
+
+def moments(a,b):
+    x, y = subtract(W[a],W[b]), subtract(risk[a],risk[b])
+    mx, my = fmean(x), fmean(y)
+    dx, dy = [v-mx for v in x], [v-my for v in y]
+    def cov(u,v):
+        return fsum(i*j for i,j in zip(u,v))/(n*(n-1))
+    return mx,my,cov(dx,dx),cov(dx,dy),cov(dy,dy)
+
+mat = {(a,b):moments(a,b) for a,b in pairs}
+def usable_pair(a,b):
+    _,_,xx,xy,yy = mat[a,b]
+    counts = [sum(i != j for i,j in zip(d[a],d[b])) for d in (W,risk)]
+    return min(counts) &gt;= 30 and min(xx,yy) &gt; 0
+
+valid = {pair:usable_pair(*pair) for pair in pairs}
+def band(a,b,c):
+    x,y,xx,xy,yy = mat[a,b]
+    center = x+c*y
+    var = fsum((xx, 2*c*xy, c*c*yy))
+    assert var &gt;= -1e-25 and isclose(center,loss(a,c)-loss(b,c),abs_tol=1e-14)
+    radius = q*sqrt(max(0.0,var))
+    return center,center-radius,center+radius
+
+def verify_projection(a,b,c):
+    d = [(w-v)+c*(p-h) for w,v,p,h in zip(W[a],W[b],risk[a],risk[b])]
+    estimate,low,high = band(a,b,c)
+    direct = fmean(d)
+    assert isclose(direct,estimate,abs_tol=1e-14)
+    assert isclose(q*mcse(d),(high-low)/2,abs_tol=1e-14)
+    return valid[a,b] and high &gt; low
+
+print(f&quot;Simultaneous radius    {q:.7f}&quot;)
+print(&quot;Old loss minus D100 loss. Positive values favor D100.&quot;)
+print(&quot;  Cost       Estimate          Lower          Upper    Favored&quot;)
+for c in costs:
+    v,lo,hi = band(&quot;old&quot;,&quot;D100&quot;,c)
+    verdict = &quot;D100&quot; if lo &gt; 0 else &quot;old&quot; if hi &lt; 0 else &quot;Unresolved&quot;
+    if verify_projection(&quot;old&quot;,&quot;D100&quot;,c):
+        print(f&quot;{c:6.2f}   {v:+12.9f}   {lo:+12.9f}   {hi:+12.9f}    {verdict}&quot;)
+    else:
+        print(f&quot;{c:6.2f}   {v:+12.9f}    Band withheld&quot;)</code></pre></details><pre tabindex="0" class="result" aria-label="Output 5">Simultaneous radius    3.4757027
+Old loss minus D100 loss. Positive values favor D100.
+  Cost       Estimate          Lower          Upper    Favored
+  0.00   +0.000200916   +0.000174114   +0.000227717    D100
+  0.05   +0.000190294   +0.000163273   +0.000217315    D100
+  0.10   +0.000179672   +0.000152184   +0.000207161    D100
+  0.25   +0.000147808   +0.000117570   +0.000178046    D100
+  0.50   +0.000094700   +0.000056582   +0.000132818    D100
+  1.00   -0.000011515   -0.000071167   +0.000048136    Unresolved
+  2.00   -0.000223946   -0.000332947   -0.000114946    old
+  5.00   -0.000861239   -0.001125333   -0.000597146    old
+ 10.00   -0.001923394   -0.002448599   -0.001398189    old</pre>
+</section>
+<section id="crossing">
+<h2>6. Find the break-even cost</h2>
+<p>For the old rule and D100, the expected difference is <strong>G − cΔ</strong>. Its estimated zero is G/Δ when the denominator is nonzero. Dividing two noisy estimates can produce an unstable answer. We therefore find every cost at which the projected band contains zero.</p>
+<p>This Fieller calculation solves (X + cY)² ≤ q²(Vxx + 2cVxy + c²Vyy). The confidence set can be empty, disconnected or unbounded. We also report its intersection with the study range. The result compares this pair alone. A third rule could have lower loss at the same cost.</p>
+<details><summary>Show Python cell 6</summary><pre tabindex="0"><code>inf = float(&quot;inf&quot;)
+def nonpositive(a,b,d):
+    # Regions on the real line satisfying a*t² + b*t + d &lt;= 0.
+    if a == 0:
+        if b == 0:
+            return [(-inf,inf)] if d &lt;= 0 else []
+        return [(-inf,-d/b)] if b &gt; 0 else [(-d/b,inf)]
+    disc = b*b-4*a*d
+    if disc &lt;= 0:
+        if a &lt; 0:
+            return [(-inf,inf)]
+        return [(-b/(2*a),-b/(2*a))] if disc == 0 else []
+    # Select the numerator with larger magnitude, then use the product of roots.
+    t = -0.5*(b+copysign(sqrt(disc),b))
+    l,h = sorted([t/a,d/t])
+    return [(l,h)] if a &gt; 0 else [(-inf,l),(h,inf)]
+
+def fmt_set(intervals):
+    return &quot; or &quot;.join((&quot;(-∞&quot; if l == -inf else f&quot;[{l:.6f}&quot;)+&quot;, &quot;+
+                       (&quot;+∞)&quot; if h == inf else f&quot;{h:.6f}]&quot;)
+                       for l,h in intervals) or &quot;empty&quot;
+
+assert nonpositive(-1,0,4) == [(-inf,-2),(2,inf)]
+assert nonpositive(0,1,-4) == [(-inf,4)]
+assert nonpositive(1,-2,1) == [(1,1)]
+assert nonpositive(1,0,1) == []
+x,y,xx,xy,yy = mat[&quot;old&quot;,&quot;D100&quot;]
+print(&quot;Estimated crossing      &quot;, f&quot;{-x/y:.6f}&quot; if y else &quot;No unique crossing&quot;)
+if valid[&quot;old&quot;,&quot;D100&quot;]:
+    regions = nonpositive(y*y-q*q*yy,2*(x*y-q*q*xy),x*x-q*q*xx)
+    inside = [(max(l,left),min(h,right)) for l,h in regions if h&gt;=left and l&lt;=right]
+    for c in costs:
+        _,lo,hi = band(&quot;old&quot;,&quot;D100&quot;,c)
+        assert any(l&lt;=c&lt;=h for l,h in regions) == (lo&lt;=0&lt;=hi)
+    print(&quot;Fieller confidence set  &quot;, fmt_set(regions))
+    print(&quot;Within the study range  &quot;, fmt_set(inside))
+else:
+    print(&quot;Confidence set withheld under the component checks.&quot;)</code></pre></details><pre tabindex="0" class="result" aria-label="Output 6">Estimated crossing       0.945792
+Fieller confidence set   [0.723716, 1.292536]
+Within the study range   [0.723716, 1.292536]</pre>
+</section>
+<section id="switch">
+<h2>7. Which rules remain plausible at each cost?</h2>
+<p>Exclude a rule only when a simultaneous band shows it has higher loss than a specific alternative. A rule that survives this check has insufficient evidence against it. Survival alone cannot establish that it is best. The final column asks whether the lowest estimated loss is supported against every competitor.</p>
+<details><summary>Show Python cell 7</summary><pre tabindex="0"><code>def choices(c):
+    best = min(rules,key=lambda r:loss(r,c))
+    excluded = set()
+    wins = {r:0 for r in rules}
+    for a,b in pairs:
+        v,lo,hi = band(a,b,c)
+        if valid[a,b] and hi&gt;lo:
+            if lo&gt;0:
+                excluded.add(a)
+                wins[b]+=1
+            elif hi&lt;0:
+                excluded.add(b)
+                wins[a]+=1
+    assert best not in excluded
+    return best, &quot; &quot;.join(r for r in rules if r not in excluded), wins[best]==6
+
+print(f&quot;Pairs meeting both component checks    {sum(valid.values())} / 21&quot;)
+print(&quot;Cost    Lowest    Minimum loss    Remaining candidates                 Beats all?&quot;)
+for c in costs:
+    best, remaining, strong = choices(c)
+    print(f&quot;{c:5.2f}   {best:5}     {loss(best,c):.9f}   {remaining:37} {&#x27;Yes&#x27; if strong else &#x27;No&#x27;}&quot;)</code></pre></details><pre tabindex="0" class="result" aria-label="Output 7">Pairs meeting both component checks    21 / 21
+Cost    Lowest    Minimum loss    Remaining candidates                 Beats all?
+ 0.00   D100      0.218114374   D100                                  Yes
+ 0.05   D100      0.218126844   D100                                  Yes
+ 0.10   D100      0.218139313   D100                                  Yes
+ 0.25   D100      0.218176721   D100                                  Yes
+ 0.50   D95       0.218232542   D90 D95 D100                          No
+ 1.00   D80       0.218298805   D80 D90                               No
+ 2.00   D70       0.218372659   D70 D80                               No
+ 5.00   old       0.218500064   old                                   Yes
+10.00   old       0.218684839   old                                   Yes</pre>
+</section>
+<section id="events">
+<h2>8. Bound each rule’s false approval risk</h2>
+<p>Each upper limit targets the population probability of at least one false approval in a verification sequence. Every column uses a separate one-sided family budget of 5% across the six verification rules. <strong>A</strong> incurs zero risk by construction.</p>
+<p><strong>Normal</strong> uses the standard error of the independent round proportions. We withhold this approximation when fewer than 30 rounds have an event or their variance is zero.</p>
+<p><strong>Bounded</strong> uses only the independent round proportions in [0,1]. For observed proportion p, solve n × KL(p, u) = log(6/0.05) above p, where KL is the binary relative entropy. This remains valid for arbitrary dependence among inner outcomes within one round.</p>
+<p><strong>Model</strong> also assumes that given a training round, the count K is binomial with m trials and event probability r ≤ a = 0.05. This cap applies to r. An observed K/m can exceed it. For t &gt; 0 the conditional expectation of exp(−tK) is (1−r+r exp(−t))ᵐ. Convexity bounds it by the chord joining r = 0 and r = a. Applying a lower-tail Chernoff bound to independent rounds and inverting at the observed total gives the expression minimized below. We use ordinary floating-point arithmetic for replication.</p>
+<p>The second table shows how strongly events concentrate within training rounds. Its effective count is (ΣK)² / ΣK², which equals the number of affected rounds if each has the same event count. The standard errors throughout still use all 8,192 rounds.</p>
+<details><summary>Show Python cell 8</summary><pre tabindex="0"><code>alpha = .05/len(active)
+z_upper = NormalDist().inv_cdf(1-alpha)
+penalty = -log(alpha)/n
+
+def bounded(p):
+    if p == 0:
+        return -expm1(-penalty)
+    if p == 1:
+        return 1.
+    lo, hi = p,1.
+    for _ in range(80):
+        mid = (lo+hi)/2
+        if mid == lo or mid == hi:
+            break
+        kl = p*log(p/mid)+(1-p)*(log1p(-p)-log1p(-mid))
+        if kl &lt; penalty:
+            lo = mid
+        else:
+            hi = mid
+    return hi
+
+def conditional(p,a):
+    if p == 0:
+        return min(a, a*(-expm1(-penalty))/(-expm1(m*log1p(-a))) if a&lt;1 else -expm1(-penalty))
+    def candidate(u):
+        t = exp(u)
+        log_base = -t if a == 1 else log1p(a*expm1(-t))
+        return a*(-expm1(-penalty-m*p*t))/(-expm1(m*log_base))
+    # Minimize in log(t), bracketing the best point on a fixed coarse grid.
+    grid = [j/4 for j in range(-112,25)]
+    j = min(range(len(grid)),key=lambda k:candidate(grid[k]))
+    lo,hi = grid[max(0,j-1)],grid[min(len(grid)-1,j+1)]
+    for _ in range(90):
+        u,v = lo+(hi-lo)/3, hi-(hi-lo)/3
+        if candidate(u) &lt;= candidate(v):
+            hi = v
+        else:
+            lo = u
+    return min(a,candidate((lo+hi)/2),candidate(grid[j]))
+
+limits = {&quot;A&quot;:(0.,0.,0.)}
+print(&quot;Rule   Rounds*     Risk       Normal      Bounded        Model   (per 10k)&quot;)
+for r in active:
+    p = prob[r]
+    k = sum(v&gt;0 for v in risk[r])
+    se = mcse(risk[r])
+    normal = min(1,p+z_upper*se) if k&gt;=30 and se&gt;0 else None
+    free, model = bounded(p), conditional(p,.05)
+    assert abs(free-conditional(p,1)) &lt; 1e-12
+    limits[r] = (normal,free,model)
+    line = &quot;&quot;.join(f&quot;{1e4*v:12.5f}&quot; if v is not None else f&quot;{&#x27;withheld&#x27;:&gt;12}&quot;
+                   for v in (p,*limits[r]))
+    print(f&quot;{r:5} {k:7,}{line}&quot;)
+print(&quot;* Training rounds with one or more events among the 1,024 draws.&quot;)
+print()
+print(&quot;Rule    Events     Effective rounds    Largest round&#x27;s share&quot;)
+for r in active:
+    k = [v[r+&quot;_any&quot;] for v in rows]
+    total = sum(k)
+    if total:
+        effective = total*total/sum(x*x for x in k)
+        print(f&quot;{r:5} {total:8,}        {effective:10.2f}            {max(k)/total:9.3%}&quot;)
+    else:
+        print(f&quot;{r:5}        0        Undefined for zero events&quot;)</code></pre></details><pre tabindex="0" class="result" aria-label="Output 8">Rule   Rounds*     Risk       Normal      Bounded        Model   (per 10k)
+old       130     0.36955     0.46422     7.31447     1.05144
+D70       159     0.55671     0.68757     7.87294     1.34219
+D80       208     0.90003     1.08769     8.79238     1.83843
+D90       268     1.50204     1.78747    10.22297     2.65037
+D95       296     1.91450     2.26083    11.12305     3.18284
+D100      327     2.49386     2.92266    12.31600     3.91063
+* Training rounds with one or more events among the 1,024 draws.
+
+Rule    Events     Effective rounds    Largest round&#x27;s share
+old        310             86.42               2.581%
+D70        467            102.44               2.141%
+D80        755            129.76               1.987%
+D90      1,260            155.71               1.825%
+D95      1,606            171.49               1.494%
+D100     2,092            189.39               1.291%</pre>
+</section>
+<section id="budgets">
+<h2>9. Apply risk ceilings</h2>
+<p>Each scenario sets a hypothetical upper limit on the probability of any false approval. Retain rules whose upper bound is available and lies at or below the ceiling. Among those rules, choose the one with the smallest estimated W. This ranking uses the same data as the screening step. It needs an independent study to confirm the choice. Do not select whichever upper-bound method looks most favorable after seeing the table.</p>
+<details><summary>Show Python cell 9</summary><pre tabindex="0"><code>print(&quot;Ceiling per 10k   Upper limit    Lowest W   Rules within the ceiling&quot;)
+for ceiling in cfg[&quot;risk_limits&quot;]:
+    for j,label in enumerate((&quot;Normal&quot;,&quot;Bounded&quot;,&quot;Model&quot;)):
+        ok = [r for r in rules if limits[r][j] is not None and limits[r][j] &lt;= ceiling]
+        best = min(ok,key=mu.get)
+        print(f&quot;{ceiling*1e4:10.2f}        {label:9}      {best:5}     {&#x27; &#x27;.join(ok)}&quot;)</code></pre></details><pre tabindex="0" class="result" aria-label="Output 9">Ceiling per 10k   Upper limit    Lowest W   Rules within the ceiling
+      1.00        Normal         D70       old D70 A
+      1.00        Bounded        A         A
+      1.00        Model          A         A
+      2.50        Normal         D95       old D70 D80 D90 D95 A
+      2.50        Bounded        A         A
+      2.50        Model          D80       old D70 D80 A
+      5.00        Normal         D100      old D70 D80 D90 D95 D100 A
+      5.00        Bounded        A         A
+      5.00        Model          D100      old D70 D80 D90 D95 D100 A
+     10.00        Normal         D100      old D70 D80 D90 D95 D100 A
+     10.00        Bounded        D80       old D70 D80 A
+     10.00        Model          D100      old D70 D80 D90 D95 D100 A</pre>
+</section>
+<section id="scope">
+<h2>What these calculations establish</h2>
+<p>The population scores and counts support paired estimates of prediction error, risk, cost differences and their uncertainty. Aggregated counts do not identify which verification draws the rules disagreed on. Replaying approvals, checking candidate training, decomposing paired inner variation or calculating test losses requires the full experiment records.</p>
+<p>The model-based limit assumes fixed proposals, order and allocation before verification, independent Gaussian errors with common positive variance, common means within groups, and fresh independent inner checks given each round. The bounded limit trades precision for fewer assumptions. Cost and risk scenarios express hypothetical preferences. Neither rule selection nor the specified simulation determines what an actual false approval costs.</p>
+</section></main><footer><a href="#top">Back to top ↑</a> &nbsp; · &nbsp; The tables show saved cell outputs. Expand a cell to read its source.</footer></body></html>

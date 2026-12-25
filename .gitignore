@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+.env*
+*.npz
+*.npy
+*.zip
+local-archive/
+outputs/sfs_fig34_20261218/data/
+outputs/sfs_fig34_20261218/notebooks/outputs/
+.DS_Store

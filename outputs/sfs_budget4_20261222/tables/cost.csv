@@ -1,0 +1,3 @@
+﻿rule,train_observed,train_required,min_train,max_train,short,verification,required_before_test,test,average_positions,total_positions,same_lists,selected_A,selected_S,selected_J
+S5,5000,3665.96142578125,2500,3809,256,3840,7761.96142578125,8192,1425079.326171875,2918562460,138,1436,612,0
+F,5000,3665.96142578125,2500,3809,256,3840,7761.96142578125,8192,2754114.775390625,5640427060,138,1132,397,519

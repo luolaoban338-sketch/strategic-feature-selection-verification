@@ -1,0 +1,5 @@
+rule,proposal,eligible,stopped,checked,failed,passed,safe_rejected,safe_stopped,unsafe_passed,chosen
+old,S,2062,0,2062,911,1151,567,0,0,713
+old,J,1863,429,1434,347,1087,188,299,0,1087
+new,S,2062,0,2062,708,1354,365,0,1,809
+new,J,1863,325,1538,289,1249,116,210,1,1249

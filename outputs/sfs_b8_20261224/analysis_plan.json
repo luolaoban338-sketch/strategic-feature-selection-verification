@@ -1,0 +1,21 @@
+{
+  "utc": "2026-12-24T09:38:46.556232+00:00",
+  "phase": "Main training in progress. No proposals, verification draws or scores on disk.",
+  "observed": [
+    "frame.npz",
+    "freeze.json",
+    "kernels.py",
+    "protocol.json",
+    "run.py",
+    "start.json"
+  ],
+  "pins": {
+    "analyze.py": "1a85718edaeb6952c8dd05ddaf6b7c8acb62f92f6cc193cac61449daf5cdeb5d",
+    "limits.py": "ac9f15cb84667a1e3f2451c4fab8b722a656c371aa4de9206d73909f9a629299",
+    "tests.py": "c6fea57e4a091a437df68ffade3d3755036503c7bb53759cde9408dae70c5089",
+    "test_gate.py": "d7f5b2aa695c7646596738ee5a3b75e2fe8fb4ab85ebc69a7513805f457a2da0",
+    "freeze.json": "e253cab6ec074bff6c0f2597fcaf98f3a54b8958d92747cec83c75966dd68030",
+    "reconcile.py": "30eddaf39db3505622a5cce36c2a29a3d920cd20d58fc0e5d405e9e9734ad6c6"
+  },
+  "extra": "Descriptive paired transitions for old to D80, D80 to each new rule, M80 to R80, R80 to R90. Decompose gains by status of either approval, count decision changes, first and second halves and maximum leave-one-out changes. Cap paired W changes at +/-0.001, 0.01 and 0.1 for influence diagnostics. No change to the original outcomes."
+}

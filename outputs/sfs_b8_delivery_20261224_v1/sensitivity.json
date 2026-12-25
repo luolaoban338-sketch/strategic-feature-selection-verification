@@ -1,0 +1,151 @@
+{
+  "scope": "Post hoc. Exogenous mixture of whole batches only. Report point estimates separately from original endpoint sensitivity. No new joint coverage.",
+  "source": {
+    "sfs_b11_20261224/tables/blocks.csv": "8342ba89ed51889596eb5e213b0639d7b8ec911c53de0967a58bbf5d0ca2e2ff",
+    "sfs_b12_20261224/tables/blocks.csv": "a6010b8f3d3902e87fdc9cc5178f1cd5d9824d4d0a161a424cda2350b79d81a2",
+    "sfs_b11_20261224/tables/by_mode.csv": "0dbbdb5ff6c710f5471891d733c71dc6c5390577d3039c38f5573a5d1ea8da61",
+    "sfs_b12_20261224/tables/primary.csv": "4df1a2fb7ded35261ce394cb221e79e60ddc54447ebcedc3cf0a21a0fcab3ba7",
+    "sfs_b12_20261224/tables/summary.csv": "1612ff480dfb0fd20dcefccb95bc5e508cd697bbba54e7557723338ab36ba2d2"
+  },
+  "blocks": 3072,
+  "draws": 256,
+  "N": 786432,
+  "order": [
+    "D80",
+    "A90"
+  ],
+  "records": [
+    {
+      "mode": "symmetric",
+      "counts": [
+        126,
+        47
+      ],
+      "W": [
+        0.21793884429733426,
+        0.21787316972730142
+      ],
+      "risk": {
+        "mean": 1.0045369466145833,
+        "lo": 0.5076999907602494,
+        "hi": 1.5013739024689172
+      },
+      "gain": {
+        "mean": 0.6567457003285756,
+        "lo": 0.5204812055481725,
+        "hi": 0.7930101951089776
+      },
+      "net": {
+        "mean": 1.6612826469431587,
+        "lo": 1.1505297878635532,
+        "hi": 2.1720355060227634
+      }
+    },
+    {
+      "mode": "positive",
+      "counts": [
+        117,
+        218
+      ],
+      "W": [
+        0.21793547392338194,
+        0.2177635138173066
+      ],
+      "risk": {
+        "mean": -1.2842814127604167,
+        "lo": -2.6688324455422334,
+        "hi": 0.10026962002139977
+      },
+      "gain": {
+        "mean": 1.7196010607533392,
+        "lo": 1.4196318046979297,
+        "hi": 2.019570316808749
+      },
+      "net": {
+        "mean": 0.43531964799292283,
+        "lo": -0.9787288563802313,
+        "hi": 1.8493681523660768
+      }
+    },
+    {
+      "mode": "negative",
+      "counts": [
+        152,
+        21
+      ],
+      "W": [
+        0.21793944324940148,
+        0.21800152845965917
+      ],
+      "risk": {
+        "mean": 1.6657511393229167,
+        "lo": 0.9615953745032867,
+        "hi": 2.3699069041425465
+      },
+      "gain": {
+        "mean": -0.6208521025772923,
+        "lo": -0.7728742793061849,
+        "hi": -0.4688299258484009
+      },
+      "net": {
+        "mean": 1.0448990367456246,
+        "lo": 0.3226604072741186,
+        "hi": 1.767137666217129
+      }
+    }
+  ],
+  "edges": {
+    "risk_mean": {
+      "sym_to_positive": 0.4388888888888889,
+      "sym_to_negative": null,
+      "negative_to_positive": 0.5646551724137931
+    },
+    "risk_lo": {
+      "sym_to_positive": 0.1598283666044404,
+      "sym_to_negative": null,
+      "negative_to_positive": 0.2648710901767026
+    },
+    "gain_mean": {
+      "sym_to_positive": null,
+      "sym_to_negative": 0.5140472994199129,
+      "negative_to_positive": 0.2652700392832367
+    },
+    "gain_lo": {
+      "sym_to_positive": null,
+      "sym_to_negative": 0.40242702926085555,
+      "negative_to_positive": 0.3525072449945979
+    },
+    "net_mean": {
+      "sym_to_positive": null,
+      "sym_to_negative": null,
+      "negative_to_positive": null
+    },
+    "net_lo": {
+      "sym_to_positive": 0.5403428986769095,
+      "sym_to_negative": null,
+      "negative_to_positive": 0.2479353536143952
+    },
+    "target": {
+      "sym_to_positive": 0.8749005847953217,
+      "sym_to_negative": null,
+      "negative_to_positive": 0.8914111675126904
+    }
+  },
+  "zero": [
+    {
+      "family": 1,
+      "blocks": 11982,
+      "zero_limit_3072": 9.746979392026278
+    },
+    {
+      "family": 4,
+      "blocks": 17526,
+      "zero_limit_3072": 14.254240784646296
+    },
+    {
+      "family": 24,
+      "blocks": 24693,
+      "zero_limit_3072": 20.07677910503078
+    }
+  ]
+}

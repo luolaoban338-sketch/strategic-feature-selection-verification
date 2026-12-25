@@ -1,0 +1,44 @@
+{
+  "id": "SFS-B-261224-002",
+  "utc": "2026-12-24T09:42:03.038001+00:00",
+  "stage": "B9. Prespecified secondary comparison on the same matched B8 draws. No additional fits or new labels. Not an independent validation of B8.",
+  "main": "local-archive/runs/sfs_b8_20261224_v1",
+  "run": "local-archive/runs/sfs_b9_20261224_v1",
+  "received": [
+    "frame.npz",
+    "freeze.json",
+    "kernels.py",
+    "protocol.json",
+    "run.py",
+    "start.json"
+  ],
+  "source": {
+    "protocol.json": "ee440374e270d4ca6868197f79fc792b739467c0fd1140c8a334155d7a9a87f5",
+    "run.py": "16bd91f7a42056709f4576c71e0d3df2b2d3b5415f60cbe87b9a25e578b52e68",
+    "kernels.py": "88d94cdc113999571fd9dff8bc8ef623a49d2098b349849798dce2e866bbf326",
+    "freeze.json": "e253cab6ec074bff6c0f2597fcaf98f3a54b8958d92747cec83c75966dd68030",
+    "analysis_plan.json": "a33346bd605c1dbba9e83447cc280c45259d421e3264f64f44a1f5638046c339"
+  },
+  "prior": "7febc8afcefd053d5a4acb609d1d37a299a468e6dde3e757e29edda390925d27",
+  "layout": "573634950ab4cc016e5fc39c1ac07bdeccba58b467fbd0f1bba866fc6b468de5",
+  "methods": [
+    "E20",
+    "E4000",
+    "C20",
+    "C4000"
+  ],
+  "threshold": [
+    20,
+    4000,
+    20,
+    4000
+  ],
+  "workers": 8,
+  "max_seconds": 2000,
+  "design": "After B8 locking, regenerate B8 verification labels with exact per-block fingerprints. Same proposals, eligibility, order, first-rejection stop, choice tie handling and scoring as B8. Compare on all 4096 blocks, four matched environments, each 256 verification replicates. No tuning based on B8. Training and external test use B8 files. All designs must be set before reading scores for the checks. No empirical control rule from the B8 main comparison can borrow the guarantees here.",
+  "test": "w=p/k, d=f_P−a, r=a−y. X=d²+2dr−0.01r², U=101d². For each proposal use log E=sum log1p(−λ w (X−c)), where c is fixed before verification. Accept when log E≥log(threshold). If d is zero everywhere, treat as equivalent. Use identical bets for the two thresholds of each family. For descriptive scoring, tolerance 1e-10 as B8, also report strict. Bound is for exact arithmetic per prespecified rule and per decision, not all four rules jointly.",
+  "direct": "Design constant σ0=.35 fixed from B7 scale. V=sum p*w*(4*d²*σ0²+2*.01²*σ0^4). λ0=sqrt(2 log(20)/V). E uses c=0, λ=min(λ0,.95/max(w*U)). V is a heuristic, not an assumption for validity.",
+  "centered": "C also considers λ∈{λ0,λ0/2,λ0/4,λ0/8,λ0/16,λ0/32,λ0/64,λ0/128}. Include E as the first candidate. For each extra λ with h=U−.95/(wλ), if p·h>=−1e−10 skip. If max h≤0 set c=0. Else take c=max(h,−b) where p·c=−1e−11, found by 60 bisections on b in [0,max(−h)], retaining upper bracket. Require p·c≤0 and factor floor≥.049999999. Select strict minimum of log(20)/λ + λ/2 (V+sum p*w*c²). This is a working design score only. Ties favor first. The offsets redistribute the deterministic upper constraint across patterns.",
+  "inference": "Report all 4×4 configurations. For each use R_new−R_D80, W_D80−W_new, gain minus risk and W_old−W_new−.8(W_old−W_D80) with paired block-level 95% Bonferroni intervals (64, normal approximation, suppressed if fewer than 30 nonzero blocks or zero variance). W-related T summaries empirical only. Compare primary estimates to B8 without pooling. Absolute risk uses analytic bound for each rule. Counts, changes, W, independent test W, severity, costs, fraction retaining D80 gain descriptive. No choosing the rule post-verification in the theorem.",
+  "audit": "Verify B8 proposal and locked event chain. Refuse relevant STOP or overwrites. F only for raw data with 8 GiB start and 2 GiB minimum free. Independently replay every log decision using completed squares or explicit loss difference and alternative summation. Check factor positivity, group offset signs, candidate ordering, threshold margins and nestedness, compare to analytic toy nulls and calculate paired totals from saved codes. Separate replay limit 2000 s and 8 processes. No automatic follow-up."
+}

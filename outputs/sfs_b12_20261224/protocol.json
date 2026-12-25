@@ -1,0 +1,52 @@
+{
+  "id": "SFS-B-261224-005",
+  "utc": "2026-12-24T10:17:06.434644+00:00",
+  "stage": "Independent confirmation of the B10 skew sensitivity on fresh B11 O candidates. The rule A90 was already frozen. No retuning. Re-uses only B11 labels and fits, not a further sample of independent training blocks.",
+  "base": "local-archive/runs/sfs_b11_20261224_v1",
+  "run": "local-archive/runs/sfs_b12_20261224_v1",
+  "received": [
+    "frame.npz",
+    "freeze.json",
+    "kernels.py",
+    "protocol.json",
+    "run.py",
+    "start.json"
+  ],
+  "source": {
+    "protocol.json": "24c2a66a775e91e9fce17087cf1e893ea9da1fcd14de7cb642c2f14859d6b35a",
+    "run.py": "cf5a1c167f02a7504366a07d024381ea5deaa441a87c8e4be094651ae922d52b",
+    "kernels.py": "88d94cdc113999571fd9dff8bc8ef623a49d2098b349849798dce2e866bbf326",
+    "freeze.json": "7a1cdf3cb36e3edfbda2f246b774d80b0bb57fa6f1d2b94c6160df2aba304ffc",
+    "analysis_plan.json": "8c44454804c7cb7144b866e09648ef64a64a0d9b8ad86a1b49cfe54bf0b8b782"
+  },
+  "prior": "791f744469d19e21cd1ab31303fae2577e63bf2506747241768a7cc7ed6a527f",
+  "layout": "573634950ab4cc016e5fc39c1ac07bdeccba58b467fbd0f1bba866fc6b468de5",
+  "methods": [
+    "old",
+    "D80",
+    "V80",
+    "M80",
+    "R80",
+    "R90",
+    "A90"
+  ],
+  "modes": [
+    "symmetric",
+    "positive",
+    "negative"
+  ],
+  "blocks": 3072,
+  "draws": 256,
+  "workers": 6,
+  "max_seconds": 1500,
+  "design": "B10 perturbation of all 256 B11 O verification draws in each block, no changes to training, reference, route, scoring or eligibility. Verify O tape. For sign s=±1 use unchanged z for ordinary draws, s*12*abs(z) on flagged draws. Subtract s*.005*12*sqrt(2/pi), divide by sqrt(1+.005*143−(.005*12*sqrt(2/pi))²), then apply sigma. A90 never receives any label from the routing target at decision time except through its fixed V80 or R90 component. No new random numbers or fitting.",
+  "inference": "For each skew direction compare A90 to same-direction D80 and to symmetric A90 on risk, W and combined loss W+risk (A90 skew minus comparator). 12 two-sided 95% Bonferroni normal intervals over 3072 independent block means. Suppress if <30 nonzero blocks or zero variance. Report all seven arms descriptively, no tuning. Absolute ceiling is not guaranteed.",
+  "audit": "Bind B11 protocol, start, proposals, locked, scoring hashes and B10 design. All altered decisions must match independent B8 arithmetic. F paths only with 8 GiB initial, 2 GiB remaining, no continuation. Block on applicable STOP or assertions.",
+  "basis": {
+    "sfs_b10_20261224/protocol.json": "9a013a3dbe3291cf1b1213b9ef90f3b2c1bb9dd9ebabfc186facb3bc8c1d1a94",
+    "sfs_b10_20261224/tables/results.json": "83ea5c1d53770413e20ef980be4bf1816c67a85ee1d65dface8bf96faa85148e",
+    "sfs_b10_20261224/freeze.json": "9b847f57a13c96de0d3f00ca75d9e668dbc5bff4af94d47d7f9a3409526b8e77",
+    "sfs_b10_20261224/run.py": "306b903dd7e02cdef013874dc9cc976e343585f8a0bd9af091120198701e58bd",
+    "b8_gate_20261224/verify.py": "f4e8efcb881f473d5e9f968cb30ec52207f5d947a70ad6122e788fa9b525997a"
+  }
+}

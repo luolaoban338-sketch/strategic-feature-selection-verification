@@ -1,0 +1,7 @@
+﻿lists,S_state,route,repetitions,S_checked,S_accepted,J_checked,J_accepted,S5,F,deferred,saves_vs_F,extra_vs_S5
+same,S_failed,reuse,130,130,0,0,0,470080,470080,470080,0,0
+same,S_passed,reuse,137,137,137,0,0,495392,495392,495392,0,0
+same,S_ineligible,reuse,0,0,0,0,0,0,0,0,0,0
+different,S_failed,skip,1978,1978,0,0,0,7629146,14304896,7629146,6675750,0
+different,S_passed,continue,1851,1851,1851,208,159,7139307,13386432,13386432,0,6247125
+different,S_ineligible,continue,0,0,0,0,0,0,0,0,0,0

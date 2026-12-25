@@ -1,0 +1,2 @@
+﻿training_generated,training_required_mean,short_validation,independent_verification,post_training,test,repetitions
+5000,3665.96142578125,256,3840,4096,8192,2048

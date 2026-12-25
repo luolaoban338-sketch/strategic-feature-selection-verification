@@ -1,0 +1,67 @@
+{
+  "id": "SFS-frame-math-20261221",
+  "scope": "Deterministic boundary calculations for a hypothetical fixed design. No measured data, samples, model fitting, test calibration, parameter search or minimax claim.",
+  "epsilon": 0.01,
+  "alpha": 0.05,
+  "x": "ln(40)",
+  "quantile": 0.975,
+  "dimensions": [
+    2,
+    5,
+    50,
+    5000
+  ],
+  "bias_direction": [
+    [
+      0,
+      0
+    ],
+    [
+      0.5,
+      -1
+    ],
+    [
+      0.5,
+      0
+    ],
+    [
+      0.5,
+      1
+    ],
+    [
+      1,
+      -1
+    ],
+    [
+      1,
+      -0.5
+    ],
+    [
+      1,
+      0
+    ],
+    [
+      1,
+      0.5
+    ],
+    [
+      1,
+      1
+    ],
+    [
+      2,
+      0
+    ]
+  ],
+  "parameterization": "H = norm(h)/(sigma sqrt(m)), c = u^T h/norm(h). Use c=0 as a placeholder if h=0. d is determined by D=0. sigma>0 and norm(d)>0.",
+  "interpretation": "Probability that U<=0 at D=0. If unsafe means D>0, the boundary is a limiting calculation, not an observed false approval.",
+  "radius_cutoff": 12,
+  "normal_cutoff": 12,
+  "legendre_orders": [
+    64,
+    128
+  ],
+  "abs_check_tolerance": 5e-11,
+  "small_value_display_threshold": 1e-12,
+  "report": "All fixed points. The tolerance is for absolute numerical agreement only. No selection or adjustment of alpha."
+}

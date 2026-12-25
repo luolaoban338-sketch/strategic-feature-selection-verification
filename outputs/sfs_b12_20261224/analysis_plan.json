@@ -1,0 +1,17 @@
+{
+  "utc": "2026-12-24T10:18:20.669214+00:00",
+  "observed": [
+    "frame.npz",
+    "freeze.json",
+    "kernels.py",
+    "protocol.json",
+    "run.py",
+    "start.json"
+  ],
+  "pins": {
+    "assess.py": "5041f9e04c20fecb761a866737ec4127b1c5d2a93ac6ba78a22c14f09270037b",
+    "replay.py": "2e4e19a4ef127c528053a1a7f80d85d29e3988f9c898fe6345f5179395ae432b",
+    "run.py": "3321c0b27206b26d51b635bb855f21b9b986dd11f6653afdece2b796c0f3655c"
+  },
+  "planned": "All 12 paired changes in the protocol use the sign A90 under directional verification minus each comparator. No tuning or pooling."
+}

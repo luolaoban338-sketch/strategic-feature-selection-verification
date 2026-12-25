@@ -1,0 +1,17 @@
+{
+  "utc": "2026-12-24T09:49:43.034756+00:00",
+  "observed": [
+    "frame.npz",
+    "freeze.json",
+    "kernels.py",
+    "protocol.json",
+    "run.py",
+    "start.json"
+  ],
+  "pins": {
+    "assess.py": "f709297c7115b8ffdbf15dd97b6b4a58240eefb886aaf12aba43017e4f8ee5a1",
+    "run.py": "2b13d600d98a6073dfebb258603b1d7185c1808be6d971d93e86480ef39a18f0",
+    "tests.py": "e300c07ab43101db1649d56950d374049fd983323bc92efc99ab0408ce7dd087"
+  },
+  "supplement": "Secondary tighter model-based marginal bound using the prevalence of at least one eligible unsafe proposal, a one-sided 95% simultaneous KL bound over four environments times the prespecified conditional error ceiling. Separate from the original distribution-free per-rule bound."
+}

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>如何分配 3,840 个标签</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#faf9f5;color:#263f49;font:16px/1.85 "Microsoft YaHei","PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:840px;padding:0 24px 40px;margin:auto}
+header,footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px 20px;font-size:.9em;color:#006957;padding:20px 0}
+header{border-bottom:2px solid #006957}footer{justify-content:flex-start;border-top:1px solid #b5c6c2}section{margin:1.6em 0}h1,h2,strong{color:#122e37}
+h1{font-size:clamp(1.7rem,4.5vw,2.35rem);margin:.9em 0 .55em;line-height:1.42}h2{margin:1.4em 0 .4em;font-size:1.3rem}p{margin:.65em 0}
+table{width:100%;border-collapse:collapse;font-size:.94rem}th,td{padding:.44em .62em;border-bottom:1px solid #d3dedb;text-align:right}
+th{font-weight:500}th:first-child{text-align:left}.focus{background:#e1efe8;color:#065848}thead th{font-weight:bold;background:#e6edeb;color:#274048}
+a{color:#006957;text-underline-offset:.23em}aside{padding:.75em 1em;border-left:3px solid #006957;background:#e9f1ed}small{font-size:.875em;color:#4f626c}
+@media(max-width:540px){main{padding:0 15px 30px}body{font-size:15px}th,td{padding:.45em .22em;font-size:.83rem}header{gap:3px}}
+</style></head><body><main>
+<header><strong>策略性特征选择研究　/　图 4</strong><span>2026 年 12 月 24 日　·　事后方法分析</span></header>
+<h1>先判断异常方向，核验还能用多少标签？</h1>
+<p>在单侧异常下，稳健规则的误放率和预测误差可能往相反的方向变化。一个自然的想法是从每次核验的 3,840 个标签中拿出一部分，先判断这批数据是否偏向一侧，再用剩余的独立标签核验提案。</p>
+<aside><strong>预留四分之一预算并不足以可靠识别方向偏移。</strong> 对本研究考虑的报警方法，用 960 个标签时，若要求正负两个方向都能检出至少 80%，即使可以看到隐藏异常标记也达不到。具体的三元组方法要使用 2,178 个标签，数值积分给出的检出率才首次达到 80%。这时正式核验最多剩 1,662 个标签。</aside>
+<section><h2>先算理论上最少要用多少</h2>
+<p>模拟中每个标签有 0.5% 的概率异常。假设先行样本数量事先固定，报警方法不受各组整体平移或共同正比例缩放影响。整批标签的异常只向一侧偏离才算需要报警。双侧情况下触发报警的概率不得超过 5%。</p>
+<table><thead><tr><th>目标检出率</th><th>方向已知<br>至少用</th><th>方向未知<br>至少用</th><th>方向未知<br>最多剩</th></tr></thead><tbody><tr><th>50%</th><td>495</td><td>674</td><td>3,166</td></tr><tr class="focus"><th>80%</th><td>816</td><td>1,033</td><td>2,807</td></tr><tr><th>90%</th><td>958</td><td>1,185</td><td>2,655</td></tr><tr><th>95%</th><td>1,043</td><td>1,277</td><td>2,563</td></tr></tbody></table>
+<p>理想方法可以看到每个标签是否异常。若有 k 个异常，双侧分布下它们全部为正的概率为 2 的负 k 次方。正向异常下则一定全部为正。因此异常越多且符号越一致，越能区分两种情况。先把误报额度分配给最能区分的事件，就得到理想上限。</p>
+<small>方向未知时，正向和负向共用 5% 的误报额度，目标是两个方向的报警概率都达到要求。只要能报警即可，不要求报对方向。表中下限不能保证只看真实标签的方法达到目标。</small></section>
+<section><h2>再看一种能直接使用观测标签的方法</h2>
+<p>将特征完全相同的标签分成互不重叠的三元组。每组三个数从小到大排列，用右侧间距减去左侧间距。挑出差的绝对值最大的六组，若六个差全部同号就报警。对称、独立且连续的标签下，这六个符号全部一致的概率为 1/32，约 3.125%。</p>
+<table><thead><tr><th>先行标签</th><th>三元组</th><th>检出率</th><th>最多剩余</th></tr></thead><tbody><tr><th>480</th><td>160</td><td>8.50%</td><td>3,360</td></tr><tr class="focus"><th>960</th><td>320</td><td>26.23%</td><td>2,880</td></tr><tr><th>1,152</th><td>384</td><td>35.82%</td><td>2,688</td></tr><tr><th>1,536</th><td>512</td><td>55.33%</td><td>2,304</td></tr><tr><th>1,920</th><td>640</td><td>71.73%</td><td>1,920</td></tr><tr class="focus"><th>2,178</th><td>726</td><td>80.07%</td><td>1,662</td></tr><tr><th>2,304</th><td>768</td><td>83.36%</td><td>1,536</td></tr><tr><th>2,643</th><td>881</td><td>90.00%</td><td>1,197</td></tr></tbody></table>
+<p>在相同的 3.125% 报警误报率下，用 960 个标签时，理想方法的两方向最低检出率上限为 63.46%，三元组方法为 26.23%。表中数值来自给定噪声分布的确定性积分。每组的信号在间距作差时消失，正负单侧的报警概率相同。</p>
+<p><strong>报警误报与模型误放要分开。</strong> 前者指把双侧异常误判成单侧。后者指批准了真实误差超限的提案。这里没有计算减少核验标签后批准提案的风险或预测误差，不能据此认定拆分方案优于 A90。</p>
+<small>以上计算使用完整三元组。若先行标签不能按组整除，需另计余数。先行标签、拟合和测试数据不能在正式核验中重复使用。本项未启动新的训练。</small></section>
+<footer><a href="../sfs_b8_20261224/index.html#new">独立确认</a><a href="outlier-mix.html">异常方向交互图</a><a href="direction_budget.md">详细推导</a><a href="direction_budget.json">理想上限</a><a href="spacing.json">积分记录</a><a href="direction_budget.py">整数验算</a><a href="spacing.py">数值积分</a></footer>
+</main></body></html>

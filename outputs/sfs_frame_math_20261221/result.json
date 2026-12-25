@@ -1,0 +1,44 @@
+{
+  "status": "passed",
+  "scope": "Deterministic boundary calculations for a hypothetical fixed design. No measured data, samples, model fitting, test calibration, parameter search or minimax claim.",
+  "id": "SFS-frame-math-20261221",
+  "source": {
+    "plan.json": "9c8914007bb2eb0d4dd519ab689da6bf8e61cfe3ab447a1785719c8c6ad75cb1",
+    "compute.py": "9a57f0e7a0032a8797d55588c9adef8de0c600b1e03dc3352d4091bbf824e4f4",
+    "projection.py": "c49844d60df7e0e3045ae3978f01da7bb59a68d13ed1f84394c1ee8782fd2e48",
+    "polar.py": "ea2d31a25ab49b20811f46fe9dd014bfc1046e9687e16732fff105a227b70b6a",
+    "radial.py": "57a405744983b82144afb76546ca8353bdc5382c70fdade8e0d94116ee4a9f73"
+  },
+  "points": 40,
+  "zero_bias_checks": 4,
+  "epsilon": 0.01,
+  "alpha": 0.05,
+  "new_observations": 0,
+  "new_random_draws": 0,
+  "new_fits": 0,
+  "used_experiment_data": false,
+  "absolute_check_tolerance": 5e-11,
+  "largest_values": {
+    "boundary_residual": 7.275957614183426e-16,
+    "density_mass_error": 3.774758283725532e-15,
+    "radius_tail_bound": 1.553248148551723e-32,
+    "quad_error_estimate": 7.276817561134994e-15,
+    "normal_order_gap": 2.255140518769849e-16,
+    "normal_tail": 3.552964224155404e-33,
+    "absolute_gap": 9.506284648352903e-16
+  },
+  "polar_max_gap": 1.8388068845354155e-16,
+  "polar_max_quad_estimate": 4.749926303551637e-15,
+  "points_above_005": 0,
+  "points_below_display_threshold": 1,
+  "environment": {
+    "python": "3.14.6",
+    "numpy": "2.4.6",
+    "scipy": "1.18.0"
+  },
+  "files": {
+    "points.csv": "2e6cc4ffaaa30543780b19c1170af5d923cd49e03d7468dec85c7e89a9ccf19a",
+    "central.csv": "4c2642a8391c595978c9ffff4f8889c526d5d07835f9c55d234a5014a229e3fe",
+    "by_dimension.csv": "032a5335d15fe1cb31db6a60a1996d8b22805a9a5948e64d4ff5f0d981b2e21d"
+  }
+}

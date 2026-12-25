@@ -1,0 +1,35 @@
+{
+  "id": "SFS-B-261225-001",
+  "events": [
+    "2026-12-25T06:53:15.607842+00:00",
+    "2026-12-25T06:53:33.882584+00:00",
+    "2026-12-25T07:19:18.994759+00:00",
+    "2026-12-25T07:30:58.254874+00:00",
+    "2026-12-25T07:31:27.521392+00:00"
+  ],
+  "complete": "58a51c35391bddcba417c7f62195e92ac4364167e280f83e6f42b31186b8d2fd",
+  "plan": "c8c13eaa9f90a0fb0a17b1d88d6c91269bb5e85acb3960563079d430bf12f965",
+  "opportunities": 1048576,
+  "scenarios": 6,
+  "decision_codes": 157286400,
+  "verification_labels": 24159191040,
+  "trained_frames": 16384,
+  "training_positions": 60035868,
+  "minimum_upper": 0.0013915559051536808,
+  "worst_alarm_deviation": 1.7980975369272405,
+  "sha256": {
+    "summary.csv": "d4d625f4f6447fc4b9995cc033e2be6eebafdff7b3bb571571342eaddd076465",
+    "profiles.csv": "daae23704ad3bc388d6604e4aab541e6b6b9cf995db50553b2821a4da8f9c149",
+    "alarms.csv": "baa4452eabff1748787b05f41bf5f87eb381aa7439ccee1312cee5039e8b40ea",
+    "limits.csv": "d198ca497be032e7e67a45d7aaae05e21e37970ffa03d5677a8ef47896580bb4",
+    "blocks.csv": "e8ba5e765fe64518bfb5db06a40f3ca17b0d1e39dfcc1d688feb6033bc0f3061",
+    "pairs.csv": "03f90d58c84deae11308df443e1dab1be2bf493aca6c56d113cad9f1214ce0af",
+    "signals.csv": "0c6b6062e5c2611232ebad6749c20ea5acbddcb8999b5ae9a803bd9fda97920b",
+    "primary.csv": "a598a55c9aab284e171ed067d84fc05c547f1edabf759ae8b7857da6c98fbf40",
+    "d80.csv": "1d4bac5010136921b5b01303f89ad4dff2c6a161361efa9758580839531f3bf2",
+    "decomposition.csv": "b2f2b00d281d56ee3ff06a8dc71b0d45ffbb30e9c6c927561fdd37607ad99b13",
+    "estimates.csv": "d6368a6a3e0ab234eb8ac36ec0e9798920721a4eaba414a3309a289f6ad4cf34",
+    "costs.csv": "c1550daea99f63bfe84d4e8e9cf6ac40c475826b0f6074dad2c41abf7f39bb42",
+    "contrasts.csv": "1d47f4936b444ee2c28ad7e65b69b9baa4e690e32bbc50069d663319b23fb6de"
+  }
+}

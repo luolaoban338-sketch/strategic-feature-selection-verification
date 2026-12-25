@@ -1,0 +1,9 @@
+﻿branch,n,S_unsafe,J_unsafe,S5,F,dW,contribution,lower,higher
+neither,584,0,0,A,A,0.0,0.0,0,0
+S_only_fail,229,89,89,A,A,0.0,0.0,0,0
+S_only_pass,330,0,0,S,S,0.0,0.0,0,0
+S_blocks_J,210,78,59,A,A,0.0,0.0,0,0
+S_pass_J_fail,67,0,29,S,S,0.0,0.0,0,0
+S_pass_J_pass,215,0,0,S,J,-0.0044852491976460065,-0.00047086356322943913,194,21
+J_only_fail,109,0,47,A,A,0.0,0.0,0,0
+J_only_pass,304,0,0,A,J,-0.005717653697647867,-0.0008487142207446053,295,9

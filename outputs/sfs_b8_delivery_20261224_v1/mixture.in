@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>核验异常方向与 A90 的适用范围</title>
+<style>
+:root{--paper:#faf9f5;--ink:#122d37;--body:#304650;--green:#006957;--line:#c5d4d2;--neg:#984020;--blue:#285e88}
+*{box-sizing:border-box}body{margin:0;font:16px/1.8 "Microsoft YaHei","PingFang SC",sans-serif;font-variant-numeric:tabular-nums;color:var(--body);background:var(--paper)}
+main{max-width:1090px;padding:0 clamp(16px,4vw,46px);margin:0 auto 4rem}header,footer,.spread{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 20px;justify-content:space-between}
+header{padding:22px 0 16px;border-bottom:2px solid var(--green);font-size:.88rem;color:var(--green)}footer{padding-top:20px;margin-top:1.8rem;border-top:1px solid var(--line);justify-content:flex-start}
+a{color:var(--green);text-underline-offset:.2em}h1,h2,h3{color:var(--ink);margin:0;line-height:1.43}h1{margin:1.9rem 0 .65rem;font-size:clamp(1.65rem,4vw,2.45rem)}
+h2{font-size:1.34rem;margin:0 0 .6em}h3{font-size:1.04rem;margin:.8rem 0 .35rem}p{margin:.54rem 0}
+.lead{font-size:1.1rem;max-width:52em}.hint,figcaption{font-size:.9rem;color:#52666d}.rule{margin-top:1.55rem;padding-top:1.45rem;border-top:1px solid var(--line)}
+.layout{display:grid;gap:clamp(18px,3vw,40px);grid-template-columns:minmax(0,1fr) minmax(0,1.07fr);align-items:start}
+figure{margin:0}svg{display:block;width:100%;overflow:visible;touch-action:pan-y}svg text{font-family:inherit}
+.key,.buttons{display:flex;gap:8px 16px;align-items:center;flex-wrap:wrap}.key{font-size:.9rem;margin-top:8px}.key span{display:inline-flex;gap:.4em;align-items:center}.key b{width:.9em;height:.9em}
+button{background:transparent;font:inherit;color:var(--green);font-size:.91rem;padding:5px 12px;border:1px solid #9ab7af;border-radius:4px;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:#e0eee7;color:#004d3d;border-color:#006957}
+:focus-visible{outline:3px solid #c05d22;outline-offset:3px}.buttons{gap:7px;margin:.75em 0}
+input{margin:0;width:100%;height:24px;accent-color:var(--green);cursor:pointer}output{font-weight:bold}
+.conclusion{background:#e7efeb;border-left:3px solid var(--green);padding:.6em .78em;margin:.8em 0;color:var(--ink)}
+table{width:100%;border-collapse:collapse;font-size:.935rem}th,td{border-bottom:1px solid var(--line);padding:.38em .42em;text-align:right}th{color:var(--ink)}th:first-child,td:first-child{text-align:left}thead th{background:#e6eeeb}
+.pos{color:var(--green)}.neg{color:var(--neg)}.columns{display:grid;gap:12px 40px;grid-template-columns:1fr 1fr}
+summary{cursor:pointer;color:var(--green);font-weight:600}details{margin:12px 0}.math{padding:.52em 1em;background:#f0f1ed;overflow-wrap:anywhere}
+@media(max-width:810px){.layout,.columns{grid-template-columns:minmax(0,1fr)}figure{width:100%;max-width:500px;margin:auto}body{font-size:15px}.lead{font-size:1rem}h1{margin-top:1.4rem}}
+@media(max-width:480px){table{font-size:.84rem}th,td{padding:.42em .15em}button{min-height:44px}.key{gap:5px 10px}.layout{gap:15px}input{height:34px}}
+@media print{.buttons,input,footer{display:none}body{font-size:10pt}main{max-width:none;padding:0}.layout{grid-template-columns:1fr 1fr}figure,.rule{break-inside:avoid}}
+</style></head>
+<body><main>
+<header><strong>策略性特征选择研究　/　图 4 补充分析</strong><span>2026 年 12 月 24 日　·　事后敏感性分析</span></header>
+<h1>多大比例的单侧异常会改变结论？</h1>
+<p class="lead">训练样本保持不变。若其余批次的异常都向两侧分布，正向异常批次占比超过约 44% 时，A90 的误放率点估计高于 D80。若改为负向异常，超过约 51% 时，A90 的预测误差更高。</p>
+<p>下图的一个点代表一种批次组成。横轴为正向批次占比，纵轴为负向批次占比，其余为双侧。每批都含 3,840 个核验标签，每个位置成为异常的概率仍为 0.5%。批次组成由外部设定，与训练、候选及审批结果无关。</p>
+<section class="layout rule">
+<figure><h2>两项指标在哪些条件下同时改善？</h2>
+<svg id="map" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="正向和负向批次占比三角图。左下方两项同时改善，靠近正向顶点时预测误差较低，靠近负向顶点时误放较少。"></svg>
+<figcaption>实线为两条规则的估计值相同的位置。虚线表示 A90 每万次误放的点估计达到 2.5 次。深色圆点标出当前选择。可点按三角形或调节滑块。</figcaption>
+</figure>
+<div>
+<h2>比较同一批次组成下的两条规则</h2>
+<div class="buttons" aria-label="常用批次组合"><button data-x="0" data-y="0">全双侧</button><button data-x="100" data-y="0">全正向</button><button data-x="0" data-y="100">全负向</button><button data-x="50" data-y="50">正负各半</button></div>
+<div class="spread"><label for="pos">正向批次</label><output id="p" for="pos"></output></div>
+<input type="range" id="pos" min="0" max="100" step="1" value="0">
+<div class="spread"><label for="neg">负向批次</label><output id="q" for="neg"></output></div>
+<input type="range" id="neg" min="0" max="100" step="1" value="0">
+<div class="spread"><span>其余双侧批次</span><output id="s" for="pos neg"></output></div>
+<div aria-live="polite"><p class="conclusion" id="status"></p>
+<table aria-label="当前批次的估计值"><thead><tr><th>指标</th><th>D80</th><th>A90</th><th>减少量</th></tr></thead><tbody id="values"></tbody></table></div>
+<p class="hint">减少量为 D80 减 A90，正数有利于 A90。误放以每万次决策计，平均最坏情形预测误差 W 和合计损失均放大一万倍。合计损失将一次误放的代价设为 1。</p>
+</div>
+</section>
+<section class="rule"><h2>怎样区分相对改善和绝对达标？</h2>
+<p>例如，把正向批次设为 50%，负向设为 0。A90 的每万次误放已多于 D80，但点估计仍低于 2.5 次。沿这条边，正向批次至少约占 87.5% 时才会触及这个绝对门槛。两项判断回答不同问题。</p>
+<div class="columns"><div><h3>按原区间检查敏感性</h3>
+<p id="bounds"></p><p class="hint">先把每个方向的差异统一为正数有利于 A90，再按当前占比加权原区间下端点。净收益直接用净收益的下端点。出现负值意味着原有不确定性足以改变方向。两组原区间分别校正，混合后没有新的 95% 联合覆盖承诺。</p></div>
+<div><h3>哪些估计较稳定？</h3><p>正向批次与双侧混合时，按上述下端点检查，能保留少误放结论的正向占比降至约 16%。负向与双侧混合时，能保留预测改善的负向占比降至约 40%。</p>
+<p>按点估计和单位误放代价，A90 在三个顶点的合计损失都较低，因此三角形内任意混合也都较低。正向顶点的净收益区间包含零，不能据此断言 A90 在所有组成下都更优。</p></div></div>
+</section>
+<section class="rule"><h2>为什么 3,072 次独立训练还不能保证风险上限？</h2>
+<p>每个区组的 256 次核验共用候选，不能当成 256 次独立训练。设某些罕见训练结果会让该组每次核验都误放，其他训练结果完全不误放。若这种罕见结果出现的概率是 r，连续 n 个区组都没有误放的概率就是 (1−r)ⁿ。这个例子说明了只假定区组独立、组内误放比例介于 0 和 1 时的困难。</p>
+<p>即使所有区组中都没有误放，对一条规则在四种环境中分别给出单侧上限，采用原来的 5% Bonferroni 分配时，3,072 个区组的零事件上限仍为每万次 14.25 次。要降到每万次 2.5 次，零事件这个最有利情形也要至少 17,526 个区组。实际已有误放，不能把这个数当作足够的样本量或试验计划。</p>
+<details><summary>查看原始计数、计算方法和假设</summary>
+<p>分析使用 3,072 个异常观测训练区组。每个方向每条规则共 786,432 次决策。按双侧、正向、负向排列，D80 误放 126、117、152 次，A90 误放 47、218、21 次。这里的误放指至少批准一项总体基准误差超过参照模型 101% 的提案，保留原方案的计算容差。</p>
+<p>设正向和负向批次占比分别为 p、q。下面两式为 D80 减 A90，已放大一万倍。</p>
+<p class="math">每万次少误放数 = (79 − 180p + 52q) × 10000 / 786432<br>预测误差降幅 = 0.656746 + 1.062855p − 1.277598q</p>
+<p>在每个方向内先按实际入选的模型及其总体评分计算 W，再对三种方向作加权平均。整个核验批次只选一个方向。如果在一批标签内逐个改变异常的方向，或让方向取决于训练标签，上述线性加权通常不再成立。</p>
+<p>零事件例子下，误放率单侧上限为 1 − (0.05 / k)^(1/n)。只考察一项时 k = 1，最低所需区组数为 11,982。按四项分别分配时 k = 4，最低为 17,526。该计算针对仅凭区组数据的保守上限。若事前固定通过规则、标签相互独立且符合目标条件分布，另有带数学上限的核验方法，代价是本研究中预测误差上升。</p>
+</details></section>
+<footer><a href="../sfs_b8_20261224/index.html#new">回到中文研究页</a><a href="../sfs_b11_20261224/tables/by_mode.csv">双侧对照</a><a href="../sfs_b12_20261224/tables/primary.csv">单侧对照</a><a href="../sfs_b9_20261224/proof.md">严格上限推导</a><a href="sensitivity.json">计算结果</a><a href="sensitivity.py">复算代码</a></footer>
+</main>
+<script>
+'use strict';
+const model=@@MODEL@@, $=x=>document.getElementById(x), points=model.records;
+const pos=$('pos'),neg=$('neg'),svg=$('map');
+const fmt=v=>v.toFixed(3).replace('-','−'), signed=x=>(x>0?'+':'')+fmt(x);
+const aff=(p,q,f)=>points.reduce((t,a,i)=>t+[1-p-q,p,q][i]*f(a),0);
+const metric=(p,q,k,t='mean')=>aff(p,q,a=>a[k][t]);
+let frame;
+function draw(){
+ const w=svg.clientWidth,l=46,b=30,t=24,W=w-l-17,H=W*.86,B=H+t;
+ if(W<=50)return;
+ frame={l,W,H,B};
+ const xy=([p,q])=>[l+p*W,B-q*H];
+ const path=a=>a.map(v=>xy(v).join(',')).join(' ');
+ const tri=[[0,0],[1,0],[0,1]];
+ const risk=v=>metric(...v,'risk'),gain=v=>metric(...v,'gain'),target=v=>aff(...v,a=>a.counts[1]*10000/model.N)-2.5;
+ function clip(poly,fun){
+   const out=[];
+   poly.forEach((a,i)=>{const b=poly[(i+1)%poly.length],u=fun(a),v=fun(b);
+     if(u>=0)out.push(a);if((u<0)!==(v<0))out.push(a.map((z,i)=>z+(b[i]-z)*u/(u-v)))});
+   return out;
+ }
+ function line(a,b,stroke,attrs=''){const [x,y]=xy(a),[u,v]=xy(b);return '<line x1="'+x+'" y1="'+y+'" x2="'+u+'" y2="'+v+'" stroke="'+stroke+'" '+attrs+'/>'}
+ function label(x,y,s,color='#273f48',anchor='middle',size=12,weight=400){
+   return '<text x="'+x+'" y="'+y+'" text-anchor="'+anchor+'" font-size="'+size+'" fill="'+color+'" font-weight="'+weight+'">'+s+'</text>';
+ }
+ let out='<polygon points="'+path(tri)+'" fill="#bbdfcd"/><polygon points="'+path(clip(tri,v=>-risk(v)))+'" fill="#f5c79f"/><polygon points="'+path(clip(tri,v=>-gain(v)))+'" fill="#bfd3ef"/>';
+ for(let i=0;i<=4;i++){
+   const r=i/4;
+   out+=line([r,0],[r,1-r],'#fcfcfa')+line([0,r],[1-r,r],'#fcfcfa');
+   out+=label(l+W*r,B+18,i*25+'%')+label(l-8,B-H*r+4,i*25+'%','#405c62','end');
+ }
+ out+='<polygon points="'+path(tri)+'" fill="none" stroke="#607a7a"/>';
+ for(const f of [risk,gain,target]){
+   const a=clip(tri,f).filter(z=>Math.abs(f(z))<1e-8);
+   out+=line(a[0],a[1],f===target?'#994622':'#537b78',f===target?'stroke-width="2" stroke-dasharray="4 3"':'stroke-width="1.3"');
+ }
+ const font=w<350?12:14;
+ for(const [i,[txt,c,fill]] of [['两项都改善','#155440','#bbdfcd'],['仅误差降低','#7b3c1a','#f5c79f'],['仅误放减少','#254e74','#bfd3ef']].entries()){
+    const x=l+.55*W,y=t+16+i*(font+10);
+    out+='<rect x="'+x+'" y="'+(y-font+2)+'" width="'+font+'" height="'+font+'" fill="'+fill+'"/>';
+    out+=label(x+font+7,y,txt,c,'start',font,600);
+ }
+ out+=label(l+5,14,'负向批次 ↑','#364e5d','start',13)+label(w-4,B+42,'正向批次 →','#364e5d','end',13);
+ out+='<circle id="marker" fill="#142f39" stroke="#fff" stroke-width="2.5" r="6.3"/>';
+ svg.setAttribute('height',B+b+26);svg.innerHTML=out;
+ update();
+}
+function update(){
+ const x=+pos.value,y=+neg.value,p=x/100,q=y/100;
+ $('p').textContent=x+'%';$('q').textContent=y+'%';$('s').textContent=(100-x-y)+'%';
+ for(const btn of document.querySelectorAll('button'))btn.setAttribute('aria-pressed',String(+btn.dataset.x===x&&+btn.dataset.y===y));
+ if(frame){$('marker').setAttribute('cx',frame.l+frame.W*p);$('marker').setAttribute('cy',frame.B-frame.H*q)}
+ const risk=[0,1].map(i=>aff(p,q,a=>a.counts[i]*10000/model.N)),gain=[0,1].map(i=>aff(p,q,a=>a.W[i]*10000));
+ const net=gain.map((u,i)=>u+risk[i]);
+ const data=[risk,gain,net],tiny=v=>Math.abs(v)<1e-11;
+ $('values').innerHTML=data.map(([d,a],i)=>'<tr><th>'+['误放 / 万次','预测误差','合计损失'][i]+'</th><td>'+fmt(d)+'</td><td>'+fmt(a)+'</td><td class="'+(tiny(d-a)?'':d>a?'pos':'neg')+'">'+(tiny(d-a)?'0.000':signed(d-a))+'</td></tr>').join('');
+ const s1=risk[1]<risk[0],s2=gain[1]<gain[0];
+ $('status').textContent=(tiny(risk[0]-risk[1])?'两条规则误放率相同，A90 预测误差更低。':s1&&s2?'A90 误放更少，预测误差也更低。':s1?'A90 误放更少，但预测误差更高。':'A90 预测误差更低，但误放更多。')+(risk[1]>2.5?'误放率点估计超过工作门槛。':'误放率点估计低于工作门槛。');
+ $('bounds').textContent='按原区间下端点加权，每万次少误放数为 '+signed(metric(p,q,'risk','lo'))+'，预测误差降幅为 '+signed(metric(p,q,'gain','lo'))+'，净收益为 '+signed(metric(p,q,'net','lo'))+'。后两项均放大一万倍。';
+}
+function choose(x,y){pos.value=x;neg.value=y;update()}
+pos.oninput=()=>choose(+pos.value,Math.min(+neg.value,100-pos.value));
+neg.oninput=()=>choose(Math.min(+pos.value,100-neg.value),+neg.value);
+document.querySelectorAll('button').forEach(b=>b.onclick=()=>choose(+b.dataset.x,+b.dataset.y));
+svg.addEventListener('click',e=>{
+ const rect=svg.getBoundingClientRect(),x=Math.round((e.clientX-rect.left-frame.l)*100/frame.W),y=Math.round((frame.B-e.clientY+rect.top)*100/frame.H);
+ if(x>=0&&y>=0&&x+y<=100)choose(x,y)
+});
+new ResizeObserver(draw).observe(svg.parentElement);
+draw();
+</script></body></html>
