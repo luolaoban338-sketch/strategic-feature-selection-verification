@@ -1,6 +1,20 @@
 # Strategic risk control under uncertain manipulation costs
 
-[Stage I review](STAGE_ONE.md) · [Quick start](#quick-start) · [Reference test](THEORY.md) · [Algorithms](ALGORITHMS.md) · [Lean declarations](lean/Lean_results.tsv) · [Earlier studies](LEGACY.md)
+## [Lean 4 proof sources](lean/)
+
+[Reproduce the proofs](lean/README.md#replay-the-proofs) · [246 declarations](lean/Lean_results.tsv) · [Axiom audit](lean/Lean_axioms.log) · [Build record](lean/Lean_run.json)
+
+| Result | Open the Lean source | What Lean checks | Reproduce |
+|---|---|---|---|
+| **Proposition 1** | [Risk.lean](lean/foundation/Risk.lean#L64) · [Approval limit](lean/foundation/Risk.lean#L98) | Bias from replacing the conditional mean, and the limiting decision away from a tie. The decomposition assumes a bounded prediction difference. | [Steps and scope](lean/README.md#proposition-1) |
+| **Theorem 1** | [Safety.lean](lean/foundation/Safety.lean#L18) · [Holm](lean/Revision.lean#L321) | Anytime false approval control with predictable bets and an almost-sure score cap under the conditional null. Repeated Holm control follows from local anytime bounds. | [Steps and scope](lean/README.md#theorem-1) |
+| **Theorem 2** | [Bridge.lean](lean/foundation/Bridge.lean#L151) · [Detection radius](lean/foundation/Detection.lean#L571-L576) | Finite-sample power of the historical rule for one candidate and one cost, given the sampling, moment, budget split and gap conditions. | [Steps and scope](lean/README.md#theorem-2) |
+
+The [17 modules](lean/) verify selected mathematical results. The audit does not cover the entire proof companion, all higher-order asymptotics or the Python implementation.
+
+## Strategic risk certification
+
+[Stage I review](STAGE_ONE.md) · [Quick start](#quick-start) · [Reference test](THEORY.md) · [Algorithms](ALGORITHMS.md) · [Earlier studies](LEGACY.md)
 
 When deployment changes how people report their features, a model can look better on validation data and still increase risk. This package separates **choosing a model** from **certifying its risk on fresh observations**. It supports continuous features and lets the same unknown manipulation cost affect both the proposed model and its baseline.
 
