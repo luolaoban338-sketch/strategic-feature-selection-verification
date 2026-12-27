@@ -10,8 +10,10 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
+from decimal import Decimal
 from fractions import Fraction as F
-from math import prod
+from functools import lru_cache
+from math import isfinite, prod
 
 from mpmath import mp
 
@@ -52,6 +54,68 @@ def _rational(ctx, x):
 
 def _project(x, low, high):
     return min(high, max(low, x))
+
+
+def feedback_inputs(terms, *, disclose_xi):
+    """Lock only the chosen tilted inputs of an external finite-law diagnostic.
+
+    The decimal strings preserve each binary64 value exactly, including in
+    JSON locks. This conversion does not certify the accuracy of that value
+    relative to the population quantity. No law or additional input travels
+    with the lock. Call before verification, never on the tested observations.
+    """
+    from .rates import DynamicTerms
+
+    if not isinstance(terms, DynamicTerms) or type(disclose_xi) is not bool:
+        raise TypeError("expected DynamicTerms and an explicit boolean disclose_xi")
+
+    def token(x):
+        if type(x) is not float or not isfinite(x):
+            raise ValueError("expected a finite binary64 parameter")
+        return str(Decimal.from_float(x))
+
+    if not terms.variance > 0:
+        raise ValueError("positive tilted variance required")
+    result = dict(
+        v_star=token(terms.variance), parameter_source="dynamic_terms_binary64"
+    )
+    if disclose_xi:
+        result["xi"] = token(terms.xi)
+    return result
+
+
+def _inputs(v_star, xi, source):
+    """The only float bridge is for deliberately disclosed scalar parameters."""
+    if v_star is None:
+        if xi is not None or source is not None:
+            raise ValueError("xi or parameter_source requires v_star")
+        return None, None, "undisclosed"
+    if source not in (None, "dynamic_terms_binary64"):
+        raise ValueError("unknown parameter_source")
+    binary = type(v_star) is float or type(xi) is float
+
+    def read(x):
+        if type(x) is float:
+            if not isfinite(x):
+                raise ValueError("expected a finite scalar")
+            return F.from_float(x)
+        q = as_fraction(x)
+        if source is not None:
+            try:
+                if F.from_float(float(q)) != q:
+                    raise ValueError("expected an exact binary64 representation")
+            except OverflowError as exc:
+                raise ValueError("parameter outside binary64") from exc
+        return q
+
+    v = read(v_star)
+    if v <= 0:
+        raise ValueError("v_star must be strictly positive")
+    return (
+        v,
+        None if xi is None else read(xi),
+        source or ("external_binary64" if binary else "supplied"),
+    )
 
 
 @dataclass(frozen=True)
@@ -183,8 +247,57 @@ def _factor(ctx, fraction, ret, raw):
     return 1 + (gain if raw else min(ctx.one, gain))
 
 
+class ActionUnresolved(ArithmeticError):
+    """A numerical action branch requires more precision before settlement."""
+
+
+def _guard_comparison(ctx, a, b):
+    """Detect numerical ties. This screen is not an interval certificate."""
+    scale = max(abs(a), abs(b))
+    if scale and abs(a - b) <= scale * ctx.power(10, 24 - ctx.dps):
+        raise ActionUnresolved("action unresolved near a branch boundary, increase dps")
+
+
 def _feasible(ctx, fraction, cap):
+    _guard_comparison(ctx, fraction, cap)
     return fraction if 0 <= fraction <= cap else ctx.zero
+
+
+@lru_cache(maxsize=8)
+def _pi_bounds(terms):
+    """Machin's identity with outward alternating bounds, in rational arithmetic."""
+    if terms <= 0 or terms % 2:
+        raise ValueError("positive even number of terms required")
+
+    def arctan(q):
+        # The even partial sum omits a positive term.
+        lo = sum(F((-1) ** k, (2 * k + 1) * q ** (2 * k + 1)) for k in range(terms))
+        return lo, lo + F(1, (2 * terms + 1) * q ** (2 * terms + 1))
+
+    a, b = arctan(5)
+    x, y = arctan(239)
+    return 16 * a - 4 * y, 16 * b - 4 * x
+
+
+def _within_cap(d, cap, lo, hi):
+    """For a² u = d and 0 < lo <= u <= hi, decide a <= cap, a, cap >= 0."""
+    if d <= cap * cap * lo:
+        return True
+    if d > cap * cap * hi:
+        return False
+    return None
+
+
+def _centered_fit(d, cap, dps):
+    # With p=1/2, the initial nonreserve fraction satisfies a² pi = d.
+    # Compare before rounding either the cap or the proposed fraction.
+    terms = 8
+    while terms <= max(1024, 2 * dps):
+        verdict = _within_cap(d, cap, *_pi_bounds(terms))
+        if verdict is not None:
+            return verdict
+        terms *= 2
+    raise ActionUnresolved("action unresolved at the centered cap, increase dps")
 
 
 def _ceil_three_quarters(N):
@@ -199,7 +312,8 @@ def _ceil_three_quarters(N):
 class _Edge:
     """Edge continuations, pp. LXXXV and CXIV–CXVIII."""
 
-    def __init__(self, ctx, j, z, p, c, raw, beta):
+    def __init__(self, ctx, j, z, p, c, raw, beta, *, exit_legal=None):
+        self.exit_legal = exit_legal
         self.ctx, self.j, self.p, self.cap, self.raw, self.beta = (
             ctx,
             j,
@@ -233,7 +347,10 @@ class _Edge:
                 return min(self.cap, ctx.fdot(self.holdings, self.rates) / self.p)
             return _feasible(ctx, self.beta * self.length * self.basic, self.cap)
         if self.exit:
-            return _feasible(ctx, (self.beta or ctx.one) * self.basic, self.cap)
+            rate = (self.beta or ctx.one) * self.basic
+            if self.exit_legal is not None:
+                return min(rate, self.cap) if self.exit_legal else ctx.zero
+            return _feasible(ctx, rate, self.cap)
         self.deficit = 1 + self.gap - self.p
         rate = self.basic
         if self.beta is not None:
@@ -466,6 +583,7 @@ class _KnownScale:
             d = _integral_average(ctx, 1 / M, M, log_weight, slope, correction)
         else:
             d = _grid_average(ctx, 1 / M, M, self.L, log_weight, correction)
+        _guard_comparison(ctx, 1 / H, -h * d)
         return 1 / H + h * d
 
 
@@ -489,6 +607,8 @@ class _Feedback:
         )
         self.xi = None if xi is None else _real(ctx, xi)
         self._inputs = v_star, xi
+        self._beta_squared = F(1) if v_star is None else U**2 / v_star
+        self._centered_check = None
         self._guard = ctx.power(10, 8 - dps)
         self._refined = False
         self._executed = []
@@ -562,6 +682,23 @@ class _Feedback:
         self.closed = True
         return self.ctx.zero
 
+    def _cap_action(self, fraction):
+        if self.j == self.N and self.design.alpha == F(1, 2) and not self.bonus:
+            # At z=0 the unknown rule has b=H=1. With supplied v and xi,
+            # the correction vanishes and the scale contributes U/sqrt(v).
+            d = F(2, self.N) * self._beta_squared
+            admissible = _centered_fit(d, self.design.c, self.ctx.dps)
+            self._centered_check = admissible
+            if admissible:
+                return min(fraction, self.c)
+        else:
+            _guard_comparison(self.ctx, fraction, self.c)
+            if 0 <= fraction <= self.c:
+                return fraction
+        # An infeasible action halts the unknown-law block rule (p. CIV).
+        # With supplied inputs only the present action is idle (p. CXLII).
+        return self._halt() if self.beta is None else self.ctx.zero
+
     def _action(self):
         ctx, j, p = self.ctx, self.j, self.virtual
         if self.closed or p >= 1:
@@ -571,13 +708,30 @@ class _Feedback:
         if p <= 0:
             raise ArithmeticError("nonpositive virtual capital")
         width = ctx.root(j, 1024)
-        if min(p, 1 - p) < ctx.erfc(33 * width / ctx.sqrt(2)) / 2:
+        outside = ctx.erfc(33 * width / ctx.sqrt(2)) / 2
+        _guard_comparison(ctx, min(p, 1 - p), outside)
+        if min(p, 1 - p) < outside:
             return self._halt()
+        if self.j == self.N and not self.bonus and self.design.alpha != F(1, 2):
+            # Rounding the initial normal variate to zero can erase an
+            # arbitrarily large correction even far from the rounded cap.
+            _guard_comparison(ctx, p, ctx.mpf("0.5"))
         z = _normal(ctx, p)
+        _guard_comparison(ctx, abs(z), 32 * width)
         if abs(z) >= 32 * width:
             if self.j == self.N:
                 return self._halt()
-            self.edge = _Edge(ctx, j, z, p, self.c, self.raw, self.beta)
+            # This fixed edge continuation can exactly equal the cap.
+            self.edge = _Edge(
+                ctx,
+                j,
+                z,
+                p,
+                self.c,
+                self.raw,
+                self.beta,
+                exit_legal=self._beta_squared <= j * self.design.c**2,
+            )
             return self.edge.action()
         h = 1 / ctx.sqrt(j)
         H = _shape(ctx, z, j)
@@ -589,9 +743,10 @@ class _Feedback:
                     return self._halt()
                 b = self.scale.coefficient(j, z, h, H)
             else:
+                _guard_comparison(ctx, H, -h * self.xi * z)
                 b = 1 / H + h * self.xi * z / (H * H)
             fraction = h * density * b * self.beta / p
-            return _feasible(ctx, fraction, self.c)
+            return self._cap_action(fraction)
 
         if j <= 1:
             return self._halt()
@@ -599,10 +754,14 @@ class _Feedback:
         if self.last:
             self.cutoff = _log_clock(ctx, j) ** 2
             b = _project(b, self.estimate / 2, 2 * self.estimate)
+            _guard_comparison(ctx, H, -h * self.xi * z)
             A = 1 / H + h * self.xi * z / (H * H)
             self.unit = h * density * A
             largest = 2 * self.estimate * self.unit
             # Entire parameter interval and every bounded virtual outcome.
+            _guard_comparison(ctx, largest, p)
+            _guard_comparison(ctx, largest * self.cutoff, 1 - p)
+            _guard_comparison(ctx, largest * self.cutoff, p)
             if (
                 self.unit < 0
                 or largest >= p
@@ -613,12 +772,13 @@ class _Feedback:
             fraction = self.unit * b / p
         else:
             self.cutoff = self.B**2
+            _guard_comparison(ctx, H, -h * z**5)
             denominator = H + h * z**5
             if denominator <= 0:
                 return self._halt()
             b = _project(b, ctx.zero, self.B)
             fraction = h * density * b / (p * denominator)
-        return fraction if 0 <= fraction <= self.c else self._halt()
+        return self._cap_action(fraction)
 
     def _settle(self, X):
         ctx, j = self.ctx, self.j
@@ -658,9 +818,13 @@ class _Feedback:
         p = self.edge.p if self.edge is not None else self.virtual
         return not self.closed and abs(1 - p) <= self._guard
 
-    def _refine(self, scores):
+    def _refine(self, scores, *, action=False):
         """Replay the *virtual* history only, preserving all executed bets."""
         if self._refined:
+            if action:
+                raise ActionUnresolved(
+                    "action unresolved after refinement, increase dps"
+                )
             raise ArithmeticError(
                 "virtual endpoint unresolved after refinement, increase dps"
             )
@@ -725,7 +889,13 @@ class _Feedback:
             self._settle(_real(self.ctx, -z / self.U))
             if self._near_endpoint():
                 self._refine(past.scores)
-        self.rate = self._action()
+        try:
+            self.rate = self._action()
+        except ActionUnresolved:
+            # Discard the tentative action and its branch side effects. Replay
+            # only settled rows, never an unread feature or future outcome.
+            self._refine(past.scores, action=True)
+            self.rate = self._action()
         combined = self.rate
         if self.bonus:
             combined = (self.main * self.rate + self.bonus * self.constant) / self.total
@@ -733,6 +903,29 @@ class _Feedback:
         # numerical state cannot certify feasibility of an actual action.
         self._next = _project(_rational(self.ctx, combined) / self.U, F(0), self.cap)
         return self._next
+
+
+class FeedbackAccount(Account):
+    """A sequential account with a separate report on numerical proposals."""
+
+    def __init__(self, design, U, *, policy, raw, stop_on_hit, parameter_source):
+        self._parameter_source = parameter_source
+        super().__init__(design, U, policy=policy, raw=raw, stop_on_hit=stop_on_hit)
+
+    @property
+    def feedback_status(self):
+        policy = self._policy
+        v, xi = policy._inputs
+        return dict(
+            information="none"
+            if v is None
+            else ("scale" if xi is None else "scale_and_xi"),
+            parameter_source=self._parameter_source,
+            action_check="guarded_numerical",
+            centered_initial_cap_feasible=policy._centered_check,
+            action_dps=policy.ctx.dps - 16,
+            action_refined=policy._refined,
+        )
 
 
 def adaptive_account(
@@ -743,6 +936,7 @@ def adaptive_account(
     raw=False,
     v_star=None,
     xi=None,
+    parameter_source=None,
     dps=50,
     stop_on_hit=True,
 ):
@@ -751,6 +945,8 @@ def adaptive_account(
     The deadline counts the pilot. Its draws are paid, with zero stakes.
     The historical design.m never inserts a second waiting period.
     v_star is E_Q[Z^2] under the centered tilt, xi is defined on p. CXLII.
+    Python float parameters are retained as their exact binary64 ratios.
+    Use feedback_inputs for a provenance-labelled lock from dynamic_terms.
     With no disclosed inputs, the mirrored block rule starts immediately.
     """
     if not isinstance(design, Design):
@@ -760,16 +956,16 @@ def adaptive_account(
     U = as_fraction(U)
     if U <= 0:
         raise ValueError("positive U required")
-    if v_star is not None:
-        v_star = as_fraction(v_star)
-        if v_star <= 0:
-            raise ValueError("v_star must be strictly positive")
-    if xi is not None:
-        if v_star is None:
-            raise ValueError("xi requires v_star")
-        xi = as_fraction(xi)
+    v_star, xi, source = _inputs(v_star, xi, parameter_source)
     feedback = _Feedback(design, U, pilot, raw, v_star, xi, dps)
-    return Account(design, U, policy=feedback, raw=raw, stop_on_hit=stop_on_hit)
+    return FeedbackAccount(
+        design,
+        U,
+        policy=feedback,
+        raw=raw,
+        stop_on_hit=stop_on_hit,
+        parameter_source=source,
+    )
 
 
 def verify_adaptive(design, U, scores, **options):

@@ -33,13 +33,15 @@ The command accepts a JSON lock and a JSON Lines stream. Each line holds one `[f
 | Lock field | Meaning |
 |---|---|
 | `design` | `n` total paid rows, `m` initial rows with no bet, `alpha` false approval level, `beta` target miss probability, `c` working cap constant, optional `digits` for arithmetic resolution |
-| `mode="scores"` | `model` contains the precommitted positive upper bound `U` |
-| `mode="family"` | `model` contains `baseline`, ordered `candidates`, `epsilon`, `lower`, `upper`, a nonempty list of PSD matrices `costs` and `procedure` equal to `holm` or `fixed_sequence` |
+| `mode="scores"` | `model` contains the precommitted positive upper bound `U`. Declare `"score_convention": "raw_contrast"` at the top level for scalar files. The programmatic `run` interface defaults to that convention. |
+| `update` | Optional on scalar and finite family locks. Select `ons`, `ons_raw` or `empirical_bernstein` as in the [Stage I guide](STAGE_ONE.md). The default is the historical account. |
+| `mode="family"` | `model` contains `baseline`, ordered `candidates`, `epsilon`, `lower`, `upper`, a nonempty list of PSD matrices `costs` and `procedure`. Use `holm`, `fixed_sequence`, `e_holm` or `fallback` with the latter requiring `weights` and `transfers`. |
+| `mode="segment_family"` | Replace `costs` in the family model with `start`, `end` and `parts`. Each candidate monitors the entire shared segment under the historical rule. |
 | `mode="segment"` | `model` contains `parts` and `parameters` as in [the example](examples/segment.json). All convex combinations of both endpoint matrices are covered |
-| `mode="rectangle"` | Replace the segment endpoints by `candidate_offsets` and `baseline_offsets`, each a closed interval enclosing the corresponding quadratic form. `parts` applies per varying coordinate |
+| `mode="rectangle"` | Replace the segment endpoints by `candidate_offsets` and `baseline_offsets`, each a closed interval enclosing the corresponding quadratic form. `parts` applies per varying coordinate. Set `model.full_rectangle=true` only for a full rectangular target. |
 | `raw=true` | Remove lower clipping with the same pilot and historical stakes. The default is false |
 
-A positive decision uses only `pvalue_upper`. An `unresolved` result indicates that the enclosure straddles the decision threshold. A negative result does not prove unsafety. When `done` is false the stream ended before the stopping rule did. Family decisions use zero-based indices. Only `approved_indices` identifies family approvals. Do not pool approvals across different policies, caps, levels or locks.
+Local approvals use `pvalue_upper`. The family rule `e_holm` uses simultaneous lower capital bounds instead. An `unresolved` result indicates that the enclosure straddles the decision threshold. A negative result does not prove unsafety. When `done` is false the stream ended before the stopping rule did. Family decisions use zero-based indices. Only `approved_indices` identifies family approvals. Do not pool approvals across different policies, caps, levels or locks.
 
 ## Map from theory to code
 
@@ -69,14 +71,17 @@ immediate = verify_scores(design, 1, scores, raw=True,
 
 A custom policy receives `Past(design, U, scores)` before each observation, including the first. It may return a stake, or a `Bet(stake, clip)` for Theorem I. Zero is legal. A custom policy specifies its own waiting schedule. It must use only previously available information. The historical account uses a paid pilot and never consults the unknown moment or gap. Its same-stake raw comparator dominates it pathwise. Performance against a specified static stake does not establish superiority over all raw strategies.
 
-For finite costs, `FamilyVerifier` applies one common upper bound per candidate across the declared costs. It monitors all accounts from the outset and aggregates the running p-values by maximum over costs. The local design level is the family level for a fixed order and the family level divided by the number of candidates for Holm. The family decision still applies the chosen procedure at the original level. The local miss allowance divides the family target across candidate-cost pairs. This suffices for simultaneous detection when every required local alternative meets its own sufficient gap. With a custom policy the same callable serves every pair using the local score history.
+For finite costs, `FamilyVerifier` uses one simultaneous upper bound per candidate. All accounts see the same paid rows. Fixed sequence, Holm and fallback receive the maximum running p-value over costs. The closed mean procedure uses the minimum simultaneous current capital instead. See the [family rules](STAGE_ONE.md#cost-and-family-decisions) for level allocation and graph requirements. The finite design splits the miss target across candidate–cost pairs. A union bound gives simultaneous local detection when every required alternative satisfies its gap condition. Transferring that event to approval requires a separate implication for the chosen rule. Custom callbacks must use only information available before each row.
 
 ### Planning and known-law benchmarks
 
 ```python
+from fractions import Fraction as F
+from strategic_rc.history import Design
 from strategic_rc.power import detection_bounds
 from strategic_rc.finite_law import compare_deadline
 
+design = Design(n=8, m=2, alpha=F(1, 4), beta=F(1, 5), c=F(1, 2))
 bound = detection_bounds(n=design.n, m=design.m, alpha=design.alpha,
                          beta=design.beta, c=design.c, U=1, p=2, sigma=4)
 small = Design(3, 1, F(1, 4), F(1, 5))
@@ -119,7 +124,9 @@ Write $k=n-m$ and $A=u+d(\bar\alpha)$. If $kvA\le d(\bar\alpha)$, the accumulate
 
 The implementation bounds entire closed cells directly. This is a sufficient evaluation of the original history rule. For every observed score interval, use the minimum and maximum attainable absolute scores to enclose the next stake by coordinatewise monotonicity. Bound the product of stake and score on their rectangle, then propagate positive factors, wealth and running peaks. The minimum of the cellwise lower peaks is a lower bound on the worst running peak over all costs. It permits different costs to cross on different draws and includes interior extrema missed by endpoint checks.
 
-The upper enclosure applies to the declared image. When a rectangle only contains the actual image, the lower certificate transfers to the subset. The upper bound need not transfer. `margin_resolved` checks whether the realized lower to upper peak ratio is at least $\beta_\star$ on the declared image. A local precision check alone gives no uniform guarantee on the cell approximation. General compact images require additional access to their geometry.
+For a full image, write $L_j,H_j$ for the lower and upper peak bounds in cell $j$. Then the worst p-value is between $1/\min_j H_j$ and $1/\min_j L_j$. For a nonempty unknown subset of an outer rectangle the upper p-value remains valid. The general lower bound becomes $1/\max_j H_j$ because every feasible point has peak at most $\max_j H_j$. A nondegenerate rectangle defaults to `scope="outer_rectangle"` and `margin_resolved=null`. Only declare `full_rectangle=true` if the entire rectangle is the target. A nonempty subset of a singleton equals the singleton.
+
+For a full image `margin_resolved` checks whether the realized lower to upper peak ratio is at least $\beta_\star$. A local precision check alone gives no uniform guarantee on the cell approximation. General compact images require additional access to their geometry.
 
 ## Scope of verification
 

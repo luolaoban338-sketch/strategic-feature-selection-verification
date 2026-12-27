@@ -1,4 +1,7 @@
-"""Exact, predictable sequential evidence for a predeclared finite cover.
+"""Predictable proposals for the reference account and the earlier portfolio.
+
+PredictableUpdate works with raw Z via sequential.Account. The legacy
+Plan/Verifier API below it takes normalized gains S = -Z/U.
 
 A stream has one persistent coordinate per cost or cost cell. For cells, pass
 bounds valid for EVERY cost in the cell. Coordinate identities must never be
@@ -9,7 +12,80 @@ from dataclasses import dataclass
 from fractions import Fraction as F
 from math import isqrt
 
-from .exact import SegmentCover, as_fraction
+from .exact import SegmentCover, as_fraction, as_gain
+from .history import Design, _log_interval, _log2_floor, _outward, _precision, _root
+
+
+@dataclass(frozen=True)
+class PredictableUpdate:
+    """Lock one optional proposal. Each account owns its own running state.
+
+    The historical maximizer remains the default when this option is absent.
+    Setting pilot=0 permits immediate play, including the raw comparator.
+    'ons' learns the clipped log multiplier even on a matched raw path.
+    'ons_raw' learns the unclipped log multiplier on a raw account.
+    """
+
+    rule: str
+    pilot: int | None = None
+    eta: F | None = None
+
+    def __post_init__(self):
+        if self.rule not in ("ons", "ons_raw", "empirical_bernstein"):
+            raise ValueError("unknown predictable update")
+        if self.pilot is not None and (type(self.pilot) is not int or self.pilot < 0):
+            raise ValueError("pilot must count paid observations")
+        if self.eta is not None:
+            if self.rule == "empirical_bernstein" or as_fraction(self.eta) <= 0:
+                raise ValueError("eta is a positive ONS step size")
+            object.__setattr__(self, "eta", as_fraction(self.eta))
+
+    def bind(self, design: Design, U, raw):
+        if self.rule == "ons_raw" and not raw:
+            raise ValueError("ons_raw requires the raw multiplier")
+        return _RunningUpdate(self, design, U)
+
+
+class _RunningUpdate:
+    def __init__(self, spec, design, U):
+        self.spec, self.U, self.c = spec, U, design.c
+        self.m = design.m if spec.pilot is None else spec.pilot
+        if self.m >= design.n:
+            raise ValueError("pilot must leave an active draw")
+        self.k, self.bits = design.n - self.m, _precision(design.digits)
+        self.a, self.curvature = self.c / 2, F(1)
+        self.t, self.total, self.residuals = 0, F(0), F(1)
+        if spec.rule == "empirical_bernstein":
+            ratio = 1 / design.alpha
+            e = _log2_floor(ratio)
+            low = _log_interval(ratio / (1 << e), self.bits)[0]
+            low += e * _log_interval(F(2), self.bits)[0]
+            self.D = max(low, 1 - design.alpha)
+
+    def stake(self):
+        if self.t < self.m:
+            return F(0)
+        if self.spec.rule == "empirical_bernstein":
+            v = self.residuals / (1 + self.t)
+            return min(self.c, _root(2 * self.D / (self.k * v), self.bits)[0]) / self.U
+        return self.a / self.U
+
+    def add(self, z):
+        x = z / self.U
+        if self.spec.rule == "empirical_bernstein":
+            prediction = self.total / self.t if self.t else F(0)
+            self.residuals += (x - prediction) ** 2
+            self.total += x
+        else:
+            # During the paid pilot only the simulated action is updated.
+            # At the clipping kink use the derivative from the active side.
+            ax = self.a * x
+            g = -x / (1 - ax) if self.spec.rule == "ons_raw" or ax >= -1 else F(0)
+            self.curvature = _outward(self.curvature + g * g, self.bits, True)
+            step = (self.spec.eta or F(1)) * g / self.curvature
+            projected = min(self.c, max(F(0), self.a + step))
+            self.a = _outward(projected, self.bits, False) if 0 < projected < self.c else projected
+        self.t += 1
 
 
 def _ordered(values):
@@ -232,7 +308,7 @@ class Verifier:
         values = []
         for cell in _ordered(bounds):
             lo, hi = _ordered(cell)
-            values.append((as_fraction(lo), as_fraction(hi)))
+            values.append((as_gain(lo), as_gain(hi)))
             if len(values) > len(self._books):
                 raise ValueError("Too many coordinates")
         if len(values) != len(self._books) or any(lo < -1 or hi < lo for lo, hi in values):

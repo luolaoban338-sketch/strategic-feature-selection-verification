@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from fractions import Fraction as F
 
-from .exact import ExactSegment, _dot, _vector, as_fraction
+from .exact import ExactSegment, RawContrast, _dot, _vector, as_fraction
 from .history import Design, StakeHistory, multiply_bounds, ordered
 
 
@@ -56,7 +56,9 @@ class OffsetRectangle:
         lo, hi = _vector(self.lower, len(b)), _vector(self.upper, len(b))
         eps = as_fraction(self.epsilon)
         u, v = _vector(self.candidate_offsets, 2), _vector(self.baseline_offsets, 2)
-        if eps <= 0 or any(left_edge > right_edge for left_edge, right_edge in zip(lo, hi)):
+        if eps <= 0 or any(
+            left_edge > right_edge for left_edge, right_edge in zip(lo, hi)
+        ):
             raise ValueError("expected positive epsilon and a nonempty feature box")
         if not (0 <= u[0] <= u[1] and 0 <= v[0] <= v[1]):
             raise ValueError("expected ordered nonnegative offset bounds")
@@ -100,7 +102,9 @@ class OffsetRectangle:
         )
         gamma = 1 + self.epsilon
         return tuple(
-            (lo - gamma * high, hi - gamma * low) for lo, hi in first for low, high in second
+            (RawContrast(lo - gamma * high), RawContrast(hi - gamma * low))
+            for lo, hi in first
+            for low, high in second
         )
 
 
@@ -121,7 +125,15 @@ class ContinuumState:
     done: bool
     peaks: tuple[F, ...]
     ceilings: tuple[F, ...]
-    margin_resolved: bool
+    margin_resolved: bool | None
+    scope: str
+    current: tuple[F, F]
+
+    @property
+    def pvalue_lower(self):
+        """For an unknown nonempty subset, every cost has peak <= max ceilings."""
+        bound = max if self.scope == "outer_rectangle" else min
+        return 1 / bound(self.ceilings)
 
 
 class _Cell:
@@ -169,16 +181,31 @@ class ContinuumVerifier:
         *,
         parts: int,
         raw: bool = False,
+        full_rectangle: bool = False,
+        stop_on_hit: bool = True,
     ):
         if not isinstance(design, Design) or type(raw) is not bool:
             raise ValueError("expected a Design and a boolean raw flag")
+        if type(full_rectangle) is not bool or type(stop_on_hit) is not bool:
+            raise ValueError("scope and stopping switches must be booleans")
+        self._stop = stop_on_hit
         _check_parts(parts)
         if isinstance(model, ExactSegment):
+            if full_rectangle:
+                raise ValueError("full_rectangle applies only to offset rectangles")
+            self._scope = "segment"
             count = parts
         elif isinstance(model, OffsetRectangle):
-            count = parts ** sum(
+            dim = sum(
                 left_edge < right_edge
-                for left_edge, right_edge in (model.candidate_offsets, model.baseline_offsets)
+                for left_edge, right_edge in (
+                    model.candidate_offsets,
+                    model.baseline_offsets,
+                )
+            )
+            count = parts**dim
+            self._scope = (
+                "full_rectangle" if full_rectangle or not dim else "outer_rectangle"
             )
         else:
             raise ValueError("expected an ExactSegment or OffsetRectangle")
@@ -187,7 +214,17 @@ class ContinuumVerifier:
         self._cells = tuple(_Cell(cap, radius, design.digits) for _ in range(count))
         self._stakes = ((F(0), F(0)),) * count
         ones = (F(1),) * count
-        self._state = ContinuumState(0, F(1), False, False, ones, ones, True)
+        self._state = ContinuumState(
+            0,
+            F(1),
+            False,
+            False,
+            ones,
+            ones,
+            None if self._scope == "outer_rectangle" else True,
+            self._scope,
+            (F(1), F(1)),
+        )
         self._invalid = False
 
     @property
@@ -208,13 +245,12 @@ class ContinuumVerifier:
         self._invalid = True
         model, plan = self._model, self._design
         if isinstance(model, ExactSegment):
-            # ExactSegment returns extrema of -Z/U, in increasing order.
-            scores = tuple(
-                (-model.U * hi, -model.U * lo) for lo, hi in model.cells(x, y, self._parts)
-            )
+            scores = model.contrast_cells(x, y, self._parts)
         else:
             scores = model.score_cells(x, y, self._parts)
-        if len(scores) != len(self._cells) or any(not lo <= hi <= model.U for lo, hi in scores):
+        if len(scores) != len(self._cells) or any(
+            not lo <= hi <= model.U for lo, hi in scores
+        ):
             raise ArithmeticError("score cover violates the locked model")
         wealth = tuple(
             multiply_bounds(cell.wealth, _factor(bet, z, self._raw), plan.digits)
@@ -225,8 +261,12 @@ class ContinuumVerifier:
         t = self._state.labels + 1
         pvalue = 1 / min(peaks)
         approved = pvalue <= plan.alpha
-        done = approved or t == plan.n
-        resolved = min(ceilings) * plan.beta <= 3 * min(peaks)
+        done = (approved and self._stop) or t == plan.n
+        resolved = (
+            None
+            if self._scope == "outer_rectangle"
+            else min(ceilings) * plan.beta <= 3 * min(peaks)
+        )
         if done:
             self._stakes = ()
         else:
@@ -235,14 +275,23 @@ class ContinuumVerifier:
                 cell.add(*z)
             if t >= plan.m:
                 self._stakes = tuple(cell.stake() for cell in self._cells)
-        self._state = ContinuumState(t, pvalue, approved, done, peaks, ceilings, resolved)
+        low = min(w[0] for w in wealth)
+        upper = max if self._scope == "outer_rectangle" else min
+        current = (low, upper(w[1] for w in wealth))
+        self._state = ContinuumState(
+            t, pvalue, approved, done, peaks, ceilings, resolved, self._scope, current
+        )
         self._invalid = False
         return self.state
 
 
-def verify_continuum(design, model, rows, *, parts, raw=False) -> ContinuumState:
+def verify_continuum(
+    design, model, rows, *, parts, raw=False, full_rectangle=False
+) -> ContinuumState:
     """Read ordered, fresh (x, y) pairs until approval, deadline or exhaustion."""
-    verifier = ContinuumVerifier(design, model, parts=parts, raw=raw)
+    verifier = ContinuumVerifier(
+        design, model, parts=parts, raw=raw, full_rectangle=full_rectangle
+    )
     for row in ordered(rows):
         x, y = ordered(row)
         if verifier.observe(x, y).done:

@@ -1,0 +1,13 @@
+{
+  "mode": "segment_family",
+  "design": {"n": 9, "m": 1, "alpha": 0.5, "beta": 0.5, "c": 0.5},
+  "model": {
+    "procedure": "fallback",
+    "weights": [1, 0],
+    "transfers": [[0, 1], [0, 0]],
+    "parts": 2,
+    "candidates": [[2, 1], [1, 1]], "baseline": [1, 1],
+    "epsilon": 1, "lower": [1, 0], "upper": [1, 0],
+    "start": [[0, 0], [0, 0]], "end": [[0, 0], [0, 6]]
+  }
+}

@@ -31,7 +31,7 @@ FOUNDATION = (
     "Safety",
     "Bridge",
 )
-NEW = ("Price", "Execution", "Bellman", "Cases", "Adaptation", "Feedback", "Cover")
+NEW = ("Price", "Execution", "Bellman", "Cases", "Adaptation", "Feedback", "Cover", "Revision")
 NAMES = FOUNDATION + NEW
 ALLOW = {"propext", "Classical.choice", "Quot.sound"}
 
@@ -171,7 +171,12 @@ def main():
         return log
 
     with ThreadPoolExecutor(max_workers=opt.jobs) as pool:
-        for group in (NEW[:3] + FOUNDATION[:7], NEW[3:5] + FOUNDATION[7:], NEW[5:]):
+        for group in (
+            NEW[:3] + FOUNDATION[:7],
+            NEW[3:5] + FOUNDATION[7:],
+            NEW[5:7],
+            NEW[7:],
+        ):
             for job in as_completed([pool.submit(run, name) for name in group]):
                 job.result()
     result = run(None)

@@ -17,6 +17,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Set
 from fractions import Fraction
 
+from .exact import RawContrast, NormalizedGain
+
 
 Number = Fraction | int
 
@@ -28,7 +30,9 @@ def _ordered(values):
 
 
 def _probability(value: Number, name: str) -> Fraction:
-    if isinstance(value, bool) or not isinstance(value, (Fraction, int)):
+    if isinstance(value, (bool, RawContrast, NormalizedGain)) or not isinstance(
+        value, (Fraction, int)
+    ):
         raise TypeError(f"{name} must be a Fraction or integer")
     q = Fraction(int(value.numerator), int(value.denominator))
     if not 0 <= q <= 1:
@@ -36,7 +40,9 @@ def _probability(value: Number, name: str) -> Fraction:
     return q
 
 
-def _inputs(pvalues: Iterable[Number], alpha: Number) -> tuple[tuple[Fraction, ...], Fraction]:
+def _inputs(
+    pvalues: Iterable[Number], alpha: Number
+) -> tuple[tuple[Fraction, ...], Fraction]:
     level = _probability(alpha, "alpha")
     if not 0 < level < 1:
         raise ValueError("alpha must lie in (0, 1)")
@@ -60,6 +66,48 @@ def bonferroni(pvalues: Iterable[Number], alpha: Number) -> tuple[int, ...]:
     p, level = _inputs(pvalues, alpha)
     cutoff = level / len(p)
     return tuple(i for i, value in enumerate(p) if value <= cutoff)
+
+
+def _e_inputs(evalues, alpha):
+    level = _probability(alpha, "alpha")
+    values = tuple(_ordered(evalues))
+    if not values or not 0 < level < 1:
+        raise ValueError("expected e-values and a level strictly between zero and one")
+    if any(
+        isinstance(x, (bool, RawContrast, NormalizedGain))
+        or not isinstance(x, (int, Fraction))
+        for x in values
+    ):
+        raise TypeError("e-values must be exact")
+    values = tuple(Fraction(int(x.numerator), int(x.denominator)) for x in values)
+    if min(values) < 0:
+        raise ValueError("expected nonnegative e-values")
+    return values, level
+
+
+def e_holm(evalues: Iterable[Number], alpha: Number) -> tuple[int, ...]:
+    """Closed tests using the arithmetic mean e-value at each intersection.
+
+    Use simultaneous current capitals, never individual running peaks.
+    For a candidate above the cutoff the least excess over all containing
+    intersections adds every negative deficit. A candidate below the
+    cutoff already fails its singleton test. For anytime FWER the true-null
+    intersection mean must itself be dominated by a test supermartingale.
+    """
+    e, level = _e_inputs(evalues, alpha)
+    cutoff = 1 / level
+    deficit = sum(max(0, cutoff - z) for z in e)
+    return tuple(i for i, z in enumerate(e) if z >= cutoff + deficit)
+
+
+def e_bh(evalues: Iterable[Number], alpha: Number) -> tuple[int, ...]:
+    """One FDR comparison at a single common look. Never use for FWER approval."""
+    e, level = _e_inputs(evalues, alpha)
+    order = sorted(range(len(e)), key=e.__getitem__, reverse=True)
+    k = max(
+        (j for j, i in enumerate(order, 1) if level * j * e[i] >= len(e)), default=0
+    )
+    return tuple(sorted(order[:k]))
 
 
 def holm(pvalues: Iterable[Number], alpha: Number) -> tuple[int, ...]:
@@ -96,13 +144,17 @@ def fallback(
     budget = [level * _probability(w, "weight") for w in _ordered(weights)]
     if len(budget) != m or sum(budget) > level:
         raise ValueError("expected one weight per hypothesis with sum at most one")
-    graph = tuple(tuple(_probability(t, "transfer") for t in _ordered(row))
-                  for row in _ordered(transfers))
+    graph = tuple(
+        tuple(_probability(t, "transfer") for t in _ordered(row))
+        for row in _ordered(transfers)
+    )
     if len(graph) != m or any(len(row) != m for row in graph):
         raise ValueError("expected a square transfer matrix matching the family")
     for i, row in enumerate(graph):
-        if any(row[:i + 1]) or sum(row) > 1:
-            raise ValueError("transfers must be strictly forward with row sums at most one")
+        if any(row[: i + 1]) or sum(row) > 1:
+            raise ValueError(
+                "transfers must be strictly forward with row sums at most one"
+            )
 
     rejected = []
     for i, value in enumerate(p):

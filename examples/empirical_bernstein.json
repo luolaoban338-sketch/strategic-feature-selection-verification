@@ -1,0 +1,7 @@
+{
+  "mode": "scores",
+  "score_convention": "raw_contrast",
+  "design": {"n": 4, "m": 1, "alpha": 0.5, "beta": 0.2},
+  "model": {"U": 1},
+  "update": {"rule": "empirical_bernstein", "pilot": 0}
+}

@@ -2,7 +2,7 @@
   "status": "PASS",
   "lean": "Lean (version 4.24.0, x86_64-w64-windows-gnu, commit 797c613eb9b6d4ec95db23e3e00af9ac6657f24b, Release)",
   "mathlib_commit": "f897ebcf72cd16f89ab4577d0c826cd14afaafc7",
-  "theorems_and_lemmas": 217,
+  "theorems_and_lemmas": 246,
   "by_file": {
     "Risk.lean": 13,
     "Fresh.lean": 3,
@@ -19,7 +19,8 @@
     "Cases.lean": 16,
     "Adaptation.lean": 11,
     "Feedback.lean": 3,
-    "Cover.lean": 5
+    "Cover.lean": 5,
+    "Revision.lean": 29
   },
   "axioms_found": [
     "Classical.choice",
@@ -47,12 +48,13 @@
     "Cases.lean": "efbb5b527b9926a71691599d48a098371b9f8db447a45422b4238286c276001e",
     "Adaptation.lean": "9c7127edf4e82ef26028c800a43045a99ead7b8a88c406f126f1769c7b69050c",
     "Feedback.lean": "507b6542b40d7c62a11705ed51eee8b98e9f6a9c4bf8b9e3257cbd948d762567",
-    "Cover.lean": "2330a668559a15d8bae40a4af80b7fa05e7db05bbec4642b26b934db02ac889f"
+    "Cover.lean": "2330a668559a15d8bae40a4af80b7fa05e7db05bbec4642b26b934db02ac889f",
+    "Revision.lean": "c407d27811d1a47c7ffe2c49382faf22b049a609b2d1e09cd56699c6304abff8"
   },
   "rejection_examples": 32,
   "rejection_file_sha256": "0e1c382072d6a822b56c5a7e5f3e7fc844f6c26267ee228ca688d7865aecf98a",
-  "replay_sha256": "9ae787b3903c969928a02a86930adacf287fbd05a1ca5c1cac8721db4a13ef4f",
+  "replay_sha256": "e1d7cb19916b46f6de175c760a5ac706df9ea711bbbdc924a73c4883b82f9222",
   "lean_executable_sha256": "20bc808248e38cf072f84f4eb389f8f98e5925d703bcbfa400d9dd44f310c4db",
-  "audit_sha256": "b0c827909869e5c0d736b09940be952e67248d1d2f01c9352cf2dbbee1be465d",
-  "declarations_sha256": "c12b8b34e46af3a65196ed78e891c9d681303184d9925000a930f30d171ed6e3"
+  "audit_sha256": "a9856654a1f2826c894a6829c2d785e294e2a8b4d5c3a20f046dc8719dc3185b",
+  "declarations_sha256": "ee3751082e95183633195396901505101a6a6d2a5a8286cd5d7d3ea44b367aac"
 }

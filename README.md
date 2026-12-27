@@ -1,6 +1,6 @@
 # Strategic risk control under uncertain manipulation costs
 
-[Quick start](#quick-start) · [Reference test](THEORY.md) · [Algorithms](ALGORITHMS.md) · [Lean declarations](lean/Lean_results.tsv) · [Earlier studies](LEGACY.md)
+[Stage I review](STAGE_ONE.md) · [Quick start](#quick-start) · [Reference test](THEORY.md) · [Algorithms](ALGORITHMS.md) · [Lean declarations](lean/Lean_results.tsv) · [Earlier studies](LEGACY.md)
 
 When deployment changes how people report their features, a model can look better on validation data and still increase risk. This package separates **choosing a model** from **certifying its risk on fresh observations**. It supports continuous features and lets the same unknown manipulation cost affect both the proposed model and its baseline.
 
@@ -29,6 +29,8 @@ python -B -m strategic_rc examples/segment.json examples/pairs.jsonl
 
 The example locks a cost segment and reads ordered feature–response pairs. Its two cells cross at different times. The first joint approval is at the fourth pair with upper p-value `"1/2"`. The inputs are a hand calculation for checking the implementation.
 
+**Input units in version 0.2.** Prefer feature–response pairs. For a scalar file, explicitly set `"score_convention": "raw_contrast"` in the lock and supply $Z$. The legacy curve returns $-Z/U$. Use `model.raw_contrast(x, y, t)` for the streaming account. The `raw` switch controls the multiplier only.
+
 The verification script runs the deterministic Python suite, checks the saved Lean evidence and regenerates price certificates from the solver. It needs no unpublished manuscript or research data. For a fresh kernel run with Lean 4.24.0 and the recorded Mathlib revision, follow the [offline replay instructions](ALGORITHMS.md#lean-verification).
 
 ## Code map
@@ -39,6 +41,8 @@ The verification script runs the deterministic Python suite, checks the saved Le
 | Search subsets by ridge regression and lock the selected proposal | [search.py](src/strategic_rc/search.py) · [selection.py](src/strategic_rc/selection.py) |
 | Check when a robust location statistic reverses a mean-risk decision | [bias.py](src/strategic_rc/bias.py) |
 | Run the historical e-process and stop at certified passage | [history.py](src/strategic_rc/history.py) · [sequential.py](src/strategic_rc/sequential.py) |
+| Lock an ONS or empirical Bernstein update | [Predictable updates](src/strategic_rc/evalues.py) · [Stage I guide](STAGE_ONE.md) |
+| Verify several candidates on one continuous cost segment | [Segment family example](examples/segment_family.json) · [Family verifier](src/strategic_rc/family.py) |
 | Apply candidate and cost-family procedures | [multiple_test.py](src/strategic_rc/multiple_test.py) · [family.py](src/strategic_rc/family.py) · [cover.py](src/strategic_rc/cover.py) |
 | Plan sample sizes and compare finite-budget power | [power.py](src/strategic_rc/power.py) · [finite laws](src/strategic_rc/finite_law.py) · [mass bounds](src/strategic_rc/law_bounds.py) |
 | Compare raw stakes, feedback and joint stopping policies | [constant stakes](STATIC.md) · [partial information](ADAPTATION.md) · [joint optimization](JOINT_ORACLE.md) · [rates](RATES.md) |

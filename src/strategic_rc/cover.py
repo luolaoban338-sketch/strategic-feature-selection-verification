@@ -111,7 +111,7 @@ def verify_cover(design, model, rows, *, parts, **settings):
     for pair in ordered(rows):
         x, y = ordered(pair)
         if isinstance(model, ExactSegment):
-            scores = ((-model.U * b, -model.U * a) for a, b in model.cells(x, y, parts))
+            scores = model.contrast_cells(x, y, parts)
         else:
             scores = model.score_cells(x, y, parts)
         if account.observe(scores).done:

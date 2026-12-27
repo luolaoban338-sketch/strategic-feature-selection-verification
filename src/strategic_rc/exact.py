@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Set
 from dataclasses import dataclass, field
+from decimal import Decimal
 from fractions import Fraction
 from numbers import Integral
 
@@ -16,15 +17,38 @@ from numbers import Integral
 _DECIMAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
 
+class NormalizedGain(Fraction):
+    """Legacy S = -Z/U. Keep the unit on direct scalar reads and cell endpoints."""
+
+    __slots__ = ()
+
+
+class RawContrast(Fraction):
+    """Unscaled loss difference Z in squared response units."""
+
+    __slots__ = ()
+
+
+def as_gain(value):
+    """Read a legacy gain. Plain rational inputs retain the legacy convention."""
+    if isinstance(value, RawContrast):
+        raise ValueError("expected normalized gain -Z/U, received raw contrast")
+    if isinstance(value, NormalizedGain):
+        return Fraction(int(value.numerator), int(value.denominator))
+    return as_fraction(value)
+
+
 def as_fraction(value):
     """Parse an integer, Fraction or finite decimal string without rounding."""
+    if isinstance(value, NormalizedGain):
+        raise ValueError("normalized gain -Z/U is not raw Z, use model.raw_contrast(x, y, t)")
     if isinstance(value, Fraction):
         # Use Python integers even if a Fraction wraps fixed-width integers.
         return Fraction(int(value.numerator), int(value.denominator))
     if isinstance(value, Integral) and not isinstance(value, bool):
         return Fraction(int(value))
     if isinstance(value, str) and _DECIMAL.fullmatch(value):
-        return Fraction(value)
+        return Fraction(Decimal(value))
     raise ValueError("expected an integer, Fraction or decimal string")
 
 
@@ -82,13 +106,13 @@ class ScoreCurve:
 
     def __post_init__(self):
         for name in ("constant", "linear", "quadratic"):
-            object.__setattr__(self, name, as_fraction(getattr(self, name)))
+            object.__setattr__(self, name, NormalizedGain(as_gain(getattr(self, name))))
 
     def __call__(self, t):
         t = as_fraction(t)
         if not 0 <= t <= 1:
             raise ValueError("cost coordinate outside [0,1]")
-        return self.constant + t * (self.linear + t * self.quadratic)
+        return NormalizedGain(self.constant + t * (self.linear + t * self.quadratic))
 
     def bounds(self, lo=0, hi=1):
         """Return the attained minimum and maximum on [lo,hi]."""
@@ -133,7 +157,7 @@ class ExactSegment:
         size = len(b)
         b0 = _vector(self.baseline, size)
         lo, hi = _vector(self.lower, size), _vector(self.upper, size)
-        if any(l > h for l, h in zip(lo, hi)):
+        if any(low > high for low, high in zip(lo, hi)):
             raise ValueError("empty feature domain")
         eps = as_fraction(self.epsilon)
         if eps <= 0:
@@ -143,9 +167,9 @@ class ExactSegment:
         d0, d1 = _shift(b, start) - r0, _shift(b, end) - r1
         diff = tuple(a - a0 for a, a0 in zip(b, b0))
         left, right = min(d0, d1), max(d0, d1)
-        for l, h, coefficient in zip(lo, hi, diff):
-            left += min(l * coefficient, h * coefficient)
-            right += max(l * coefficient, h * coefficient)
+        for low, high, coefficient in zip(lo, hi, diff):
+            left += min(low * coefficient, high * coefficient)
+            right += max(low * coefficient, high * coefficient)
         exposure = max(abs(left), abs(right))
         scale = (1 + eps) * exposure**2 / eps if exposure else Fraction(1)
         for name, value in (
@@ -159,7 +183,7 @@ class ExactSegment:
     def curve(self, x, y):
         """Return S(t) = (epsilon*r(t)^2 - 2*d(t)*r(t) - d(t)^2) / U."""
         x = _vector(x, len(self.candidate))
-        if any(not l <= z <= h for l, z, h in zip(self.lower, x, self.upper)):
+        if any(not low <= z <= high for low, z, high in zip(self.lower, x, self.upper)):
             raise ValueError("feature outside locked domain")
         r = _dot(x, self.baseline) + self._r0 - as_fraction(y)
         d = _dot(x, self._diff) + self._d0
@@ -169,6 +193,19 @@ class ExactSegment:
             2 * ((eps * r - d) * dr - (r + d) * dd) / self.U,
             (eps * dr**2 - 2 * dd * dr - dd**2) / self.U,
         )
+
+    def normalized_gain(self, x, y, t):
+        """Legacy portfolio input S. The cost coordinate is always explicit."""
+        return self.curve(x, y)(t)
+
+    def raw_contrast(self, x, y, t):
+        """Paired Z for verify_scores, independent of any shared family scale."""
+        return RawContrast(-self.U * self.normalized_gain(x, y, t))
+
+    def contrast_cells(self, x, y, parts):
+        """Raw Z intervals. Negative rescaling reverses the endpoints."""
+        return tuple((RawContrast(-self.U * hi), RawContrast(-self.U * lo))
+                     for lo, hi in self.cells(x, y, parts))
 
     def cells(self, x, y, parts):
         """Return exact (min,max) pairs on each closed cell in increasing order.
@@ -209,8 +246,8 @@ class SegmentCover:
             raise ValueError("parts must be a positive integer")
         if self.scale not in ("auto", "common", "tight"):
             raise ValueError("expected scale auto, common or tight")
-        center = s._d0 + sum((h+l)*b for h, l, b in zip(s.upper, s.lower, s._diff))/2
-        radius = sum((h-l)*abs(b) for h, l, b in zip(s.upper, s.lower, s._diff))/2
+        center = s._d0 + sum((hi+lo)*b for hi, lo, b in zip(s.upper, s.lower, s._diff))/2
+        radius = sum((hi-lo)*abs(b) for hi, lo, b in zip(s.upper, s.lower, s._diff))/2
         object.__setattr__(self, "_center", center)
         object.__setattr__(self, "_radius", radius)
         knots = [Fraction(0), Fraction(1)]
@@ -247,9 +284,9 @@ class SegmentCover:
             raise ValueError("invalid chart or local coordinate")
         if not self.tight:
             return u
-        l, r = self.breaks[chart:chart+2]
-        left, right = (1-u)*self.exposure(r), u*self.exposure(l)
-        return (left*l+right*r)/(left+right)
+        lo, hi = self.breaks[chart:chart+2]
+        left, right = (1-u)*self.exposure(hi), u*self.exposure(lo)
+        return (left*lo+right*hi)/(left+right)
 
     def curves(self, x, y):
         """Return exactly quadratic scores in the local coordinate of each chart."""

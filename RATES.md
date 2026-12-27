@@ -1,8 +1,8 @@
 # Rates of missed passage under a specified law
 
-[Implementation](src/strategic_rc/rates.py) · [Independent checks](tests/test_rates.py)
+[Implementation](src/strategic_rc/rates.py) · [Independent checks](tests/test_rates.py) · [Precision and comparison checks](tests/test_rates_revision.py)
 
-These routines analyze the account in the research note. They do not choose bets or authorize approval. They take a finite law of the unnormalized score, with negative mean and a positive probability of a positive score. Supply rational probabilities summing exactly to unity. Decimal strings and `Fraction` preserve their intended values. Floating inputs denote their exact stored numbers. A law estimated from observations needs its own error analysis.
+These routines analyze the account in the research note. They do not choose bets or authorize approval. The rate and expansion routines take a finite law of the unnormalized score, with negative mean and a positive probability of a positive score. Supply rational probabilities summing exactly to unity. Decimal strings and `Fraction` preserve their intended values. In numerical rate diagnostics floating inputs denote their exact stored numbers. A law estimated from observations needs its own error analysis.
 
 ## A comparison at a common deadline
 
@@ -71,12 +71,43 @@ The rational verifier bounds the exponential by $(u-y/m)^{-m}$ for $y<m$, with u
 
 `raw_rate` evaluates a one-dimensional transform numerically. `check_raw` evaluates an upper bound on the exponential moment at a proposed nonnegative tilt and a relative-entropy upper witness with nonnegative transformed mean. The upper witness follows from the entropy inequality for every nonnegative tilt. The rational implementation encloses the log gains and applies tangent inequalities for arbitrarily small positive stakes. A literal zero stake always misses.
 
+For $v=\lambda Z$ the interval $[v,v/(1-v)]$ encloses $-\log(1-v)$ and its width is quadratic near zero. Intersect it with the logarithm series bounds, add the deadline shift if present and normalize all shifted gains by **one common positive scale**. This preserves the infimum over nonnegative tilts by a change of variable. The stake, products and scaling remain rational through this step. Thus a stake smaller than the smallest representable positive float can still be evaluated. There is no lower cutoff on positive stakes. If rounding would erase a required sign or distinction, the diagnostic raises an arithmetic error. Use `check_raw` for a rational interval.
+
 Omit both `n` and `alpha` for the fixed positive stake exponent. Supplying both evaluates the moving-stake transform on p. LXXVI of the companion, including the barrier divided by the number of eligible draws. This is a large-deviation approximation to the finite-budget rate. Its numerical enclosure does not bound the first-passage approximation error.
 
 ## Dynamic optimum and joint costs
 
 `dynamic_terms` solves the centered exponential tilt, then returns its strength, information, tilted variance, standardized scale, skew, squared projection residual and the coefficients $\Gamma,\xi$ on p. XXXVII of the research note. `log_miss_terms` returns the linear, square-root and logarithmic terms separately. The bounded remainder is unknown.
 
-`joint_expansion` takes rows of simultaneous scores with their joint probabilities. It selects independent differences of observation rows by rational elimination. Their evaluations form coordinates on the score span modulo constants. The numerical tilt multiplies each coordinate vector before assigning cells. Closed grid cells have side equal to the reciprocal square root of the eligible budget. Within each cell only the largest local log weight contributes. A stable log sum yields the expression on p. XXXVIII. Floating roundoff can change boundary multiplicity. Optional half-open cells change the result by at most the dimension times the logarithm of two in exact arithmetic.
+`joint_expansion` takes rows of simultaneous scores with their joint probabilities. It selects independent differences of observation rows by rational elimination. Their evaluations form coordinates on the score span modulo constants. The numerical tilt multiplies each coordinate vector before assigning cells. Closed grid cells have side equal to the reciprocal square root of the eligible budget. The floor and boundary test use exact integer squares for each supplied binary coordinate. Rounding in the fitted coordinates can still change boundary multiplicity. Optional half-open cells change the result by at most the dimension times the logarithm of two in exact arithmetic.
+
+The calculation first subtracts the maximum leading value $H_N$ from all leading terms $B_N$, treating the numerical coefficients as exact dyadic values. Each occupied cell then contributes its largest $(B_N-H_N)+\Gamma\log N$. The log sum of the resulting exponentials is `relative_log_sum`. Dividing this value by $\log N$ gives `effective_gamma`. At large budgets `log_sum` and `leading` can round to the same float. Use the separately retained relative value for comparisons. Errors in the original numerical estimates of information and scale can still grow with the budget.
 
 The joint routine covers a declared finite cost image. A finite grid in an unknown continuum does not establish full coverage. A single computed `effective_gamma` does not establish convergence. The companion gives examples with oscillating coefficients and alternating winners. The dynamic and joint expansion routines are numerical diagnostics. Only `check_raw` and `check_historical` return rational rate enclosures.
+
+## Log losses at a finite deadline
+
+`policy_log_loss` implements the comparison on pp. XXXV–XXXVI for the locked [feedback and composite policies](ALGORITHMS.md). It accepts an exact finite iid score law, including one-sided laws. It sums the probabilities of all paths including the paid pilot before taking logarithms. As in `policy_passage`, the policy sees the lock and the observations so far. Only the outer calculation and the two known-law optima use the supplied distribution. The executable policy receives credit for certified approvals.
+
+Let $p$ be its miss probability, $v$ the minimum miss with the same eligible draws and multiplier, and $w$ the minimum miss with immediate raw betting on the full paid budget. Each minimum uses the full admissible stake interval. The level, score bound and cap stay fixed.
+
+| Field | Quantity |
+|---|---|
+| `information` | $\log(p/v)$ |
+| `clock_penalty` | $\log(v/w)$, including the multiplier difference if the first optimum clips |
+| `total` | $\log(p/w)$ computed directly |
+
+Each field holds the exact ratio and rational bounds on its natural logarithm when the denominator is positive. A positive numerator over zero gives positive infinity. Zero over zero gives `None`. The direct total can therefore be informative even when an intermediate ratio is undefined.
+
+```python
+from fractions import Fraction as F
+from strategic_rc.rates import policy_log_loss
+
+lock = '{"mode":"feedback","U":1,"design":{"n":2,"m":1,"alpha":0.5,"beta":0.25},"settings":{"pilot":1}}'
+law = [(-10, F(1, 3)), (1, F(2, 3))]
+result = policy_log_loss(lock, law)
+assert result.information.ratio == result.clock_penalty.ratio == F(3, 2)
+assert result.total.ratio == F(9, 4)
+```
+
+This short-budget example checks accounting. The pilot rule holds cash, the matched optimum can bet once, and the immediate raw optimum can bet twice. Enumeration and each oracle recursion have explicit work limits. A single finite-law comparison does not establish an asymptotic adaptation rate.

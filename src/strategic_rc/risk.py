@@ -231,12 +231,12 @@ class FiniteRisk:
         return _finite(u), _finite(v)
 
     def scores(self, x, y):
-        """All normalized scores for one row, evaluated via the expanded loss."""
+        """Legacy normalized gains S = -Z/U, not raw verification contrasts."""
         r, d = self._residuals(x, y)
         return _scores(((self.epsilon * r - 2 * d) * r - d * d) / self.U)
 
     def score(self, x, y):
-        """Scalar convenience for a singleton cost."""
+        """Legacy floating S = -Z/U for a singleton cost."""
         if self.costs.shape[0] != 1:
             raise ValueError("use scores for multiple costs")
         return float(self.scores(x, y)[0])
@@ -271,7 +271,7 @@ class SegmentRisk:
         return _finite(np.array([c0, c1, c2]) / self.U)
 
     def score(self, x, y, t):
-        """Normalized score at a specified point of the segment."""
+        """Legacy floating S = -Z/U at a specified point of the segment."""
         t = _scalar(t, "t")
         if not 0 <= t <= 1:
             raise ValueError("t must be in [0,1]")

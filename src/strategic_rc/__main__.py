@@ -2,12 +2,14 @@
 
 import argparse
 import json
+from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
 
 from .continuum import ContinuumVerifier, OffsetRectangle
 from .exact import ExactSegment
-from .family import FamilyVerifier
+from .evalues import PredictableUpdate
+from .family import FamilyVerifier, SegmentFamilyVerifier
 from .history import Design, ordered
 from .sequential import Account
 
@@ -27,7 +29,13 @@ def _reject(value):
 
 def _parse(text):
     # Preserve the decimal token, including scientific notation, exactly.
-    return json.loads(text, parse_float=str, parse_constant=_reject, object_pairs_hook=_unique)
+    return json.loads(
+        text,
+        parse_int=lambda token: int(Decimal(token)),
+        parse_float=str,
+        parse_constant=_reject,
+        object_pairs_hook=_unique,
+    )
 
 
 def _fields(config, required, optional=()):
@@ -38,30 +46,62 @@ def _fields(config, required, optional=()):
         raise ValueError(f"unknown settings {sorted(extra)}")
 
 
+def require_score_lock(lock_text):
+    """Scalar files lose Python's unit tags. Require an explicit declaration."""
+    cfg = _parse(lock_text)
+    if not isinstance(cfg, dict) or cfg.get("score_convention") != "raw_contrast":
+        raise ValueError("scalar file requires score_convention='raw_contrast' for Z")
+
+
 def run(lock_text, lines):
     """Construct the verifier before requesting the first input line."""
     cfg = _parse(lock_text)
-    _fields(cfg, ("mode", "design", "model"), ("raw",))
+    _fields(cfg, ("mode", "design", "model"), ("raw", "score_convention", "update"))
     mode, details = cfg["mode"], cfg["model"]
+    if "score_convention" in cfg:
+        if mode != "scores":
+            raise ValueError("score_convention applies only to scalar streams")
+        require_score_lock(lock_text)
     raw = cfg.get("raw", False)
+    update = None
+    if "update" in cfg:
+        if mode not in ("scores", "family"):
+            raise ValueError("optional updates require scalar or finite family streams")
+        _fields(cfg["update"], ("rule",), ("pilot", "eta"))
+        update = PredictableUpdate(**cfg["update"])
     design = Design(**cfg["design"])
     local = design
     if mode == "scores":
         _fields(details, ("U",))
-        verifier = Account(design, details["U"], raw=raw)
-    elif mode == "family":
-        _fields(
-            details, ("baseline", "candidates", "epsilon", "lower", "upper", "costs", "procedure")
-        )
-        verifier = FamilyVerifier(design, **details, raw=raw)
+        verifier = Account(design, details["U"], raw=raw, policy=update)
+    elif mode in ("family", "segment_family"):
+        common = ("baseline", "candidates", "epsilon", "lower", "upper", "procedure")
+        geom = ("costs",) if mode == "family" else ("start", "end", "parts")
+        _fields(details, common + geom, ("weights", "transfers"))
+        if mode == "family":
+            verifier = FamilyVerifier(design, **details, raw=raw, policy=update)
+        else:
+            verifier = SegmentFamilyVerifier(design, **details, raw=raw)
         local = verifier.local_design
     elif mode in ("segment", "rectangle"):
-        _fields(details, ("parts", "parameters"))
+        _fields(
+            details,
+            ("parts", "parameters"),
+            ("full_rectangle",) if mode == "rectangle" else (),
+        )
         model_type = ExactSegment if mode == "segment" else OffsetRectangle
         model = model_type(**details["parameters"])
-        verifier = ContinuumVerifier(design, model, parts=details["parts"], raw=raw)
+        verifier = ContinuumVerifier(
+            design,
+            model,
+            parts=details["parts"],
+            raw=raw,
+            full_rectangle=details.get("full_rectangle", False),
+        )
     else:
-        raise ValueError("mode must be scores, family, segment or rectangle")
+        raise ValueError(
+            "mode must be scores, family, segment_family, segment or rectangle"
+        )
 
     state = verifier.state
     for i, line in enumerate(ordered(lines), 1):
@@ -84,10 +124,16 @@ def run(lock_text, lines):
         done=state.done,
         local_alpha=local.alpha,
         local_beta=local.beta,
-        local_precision_sufficient=local.precision_sufficient,
+        rule=update.rule if update else "historical",
+        pilot=update.pilot if update and update.pilot is not None else local.m,
+        local_precision_sufficient=local.precision_sufficient
+        if update is None
+        else None,
     )
-    if mode == "family":
+    if mode in ("family", "segment_family"):
         out.update(
+            procedure=details["procedure"],
+            current_e_bounds=state.current_e,
             approved_indices=state.approved,
             unresolved_indices=state.unresolved,
             pvalue_upper=state.pvalues,
@@ -97,6 +143,7 @@ def run(lock_text, lines):
         )
     elif mode == "scores":
         out.update(
+            score_convention="raw_contrast",
             approved=state.approved,
             unresolved=state.unresolved,
             pvalue_upper=state.pvalue,
@@ -105,8 +152,9 @@ def run(lock_text, lines):
             first_possible_hit=state.possible_hit,
         )
     else:
-        floor = 1 / min(state.ceilings)
+        floor = state.pvalue_lower
         out.update(
+            scope=state.scope,
             approved=state.approved,
             unresolved=(floor <= design.alpha < state.pvalue),
             pvalue_upper=state.pvalue,
@@ -119,7 +167,14 @@ def run(lock_text, lines):
 
 def _exact(value):
     if isinstance(value, Fraction):
-        return str(value)
+        # Decimal(int) is exact regardless of context precision. Preserve the
+        # fraction wire format without changing Python's global digit limit.
+        num = str(Decimal(int(value.numerator)))
+        return (
+            num
+            if value.denominator == 1
+            else num + "/" + str(Decimal(int(value.denominator)))
+        )
     raise TypeError("unexpected result type")
 
 
@@ -130,6 +185,9 @@ def main(argv=None):
     args = parser.parse_args(None if argv is None else list(map(str, argv)))
     try:
         lock = args.lock.read_text(encoding="utf-8-sig")
+        parsed = _parse(lock)
+        if isinstance(parsed, dict) and parsed.get("mode") == "scores":
+            require_score_lock(lock)
         with args.rows.open(encoding="utf-8-sig") as rows:
             result = run(lock, rows)
         print(json.dumps(result, default=_exact, sort_keys=True))

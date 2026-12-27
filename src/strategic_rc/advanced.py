@@ -20,14 +20,18 @@ from .oracle import WorkLimitExceeded, optimal_deadline
 
 def _account(lock_text):
     cfg = _parse(lock_text)
-    _fields(cfg, ("mode", "design", "U"), ("settings",))
+    _fields(cfg, ("mode", "design", "U"), ("settings", "score_convention"))
+    if cfg.get("score_convention", "raw_contrast") != "raw_contrast":
+        raise ValueError("expected score_convention='raw_contrast'")
     design = Design(**cfg["design"])
     U = as_fraction(cfg["U"])
     settings = cfg.get("settings", {})
     if cfg["mode"] == "feedback":
         from .adaptation import adaptive_account
 
-        _fields(settings, (), ("pilot", "v_star", "xi", "dps", "raw"))
+        _fields(
+            settings, (), ("pilot", "v_star", "xi", "dps", "raw", "parameter_source")
+        )
         account = adaptive_account(design, U, **settings)
         raw, pilot = settings.get("raw", False), settings.get("pilot", 0)
     elif cfg["mode"] == "composite":
@@ -45,13 +49,14 @@ def run(lock_text, lines):
     for i, line in enumerate(ordered(lines), 1):
         try:
             state = account.observe(_parse(line))
-        except (TypeError, ValueError, ArithmeticError) as exc:
+        except (TypeError, ValueError) as exc:
             raise ValueError(f"invalid verification row {i}: {exc}") from exc
         if state.done:
             break
     return dict(
         mode=mode,
         raw=raw,
+        score_convention="raw_contrast",
         cash_prefix=pilot,
         local_alpha=design.alpha,
         U=U,
@@ -59,10 +64,12 @@ def run(lock_text, lines):
         labels=state.labels,
         approved=state.approved,
         unresolved=state.unresolved,
+        settlement_unresolved=state.unresolved,
         first_possible_hit=state.possible_hit,
         first_certified_hit=state.first_hit,
         pvalue_lower=1 / state.peak[1],
         pvalue_upper=state.pvalue,
+        **(account.feedback_status if mode == "feedback" else {}),
     )
 
 
@@ -72,6 +79,9 @@ class PolicyPassage:
     optimal_power: F
     pilot: int
     raw: bool
+    information: str = "none"
+    parameter_source: str = "undisclosed"
+    refinement_probability: F = F(0)
 
     @property
     def certified_power(self):
@@ -94,7 +104,7 @@ def policy_passage(lock_text, law, *, max_visits=100_000, max_work=500_000):
     Only the outer integrator and the optimum see the law. Rebuilding
     each policy keeps information from one path out of all other paths.
     """
-    _, design, U, raw, pilot, account = _account(lock_text)
+    mode, design, U, raw, pilot, account = _account(lock_text)
     n = design.n
     if type(max_visits) is not int or max_visits < n:
         raise WorkLimitExceeded("max_visits must cover the deadline")
@@ -122,7 +132,8 @@ def policy_passage(lock_text, law, *, max_visits=100_000, max_work=500_000):
         multiplier="raw" if raw else "clipped",
         max_work=max_work,
     ).power
-    low = high = early = late = F(0)
+    low = high = early = late = refined = F(0)
+    status = account.feedback_status if mode == "feedback" else {}
     for i, path in enumerate(product(mass, repeat=n)):
         if i:
             account = _account(lock_text)[-1]
@@ -131,6 +142,8 @@ def policy_passage(lock_text, law, *, max_visits=100_000, max_work=500_000):
             if state.done:
                 break
         weight = prod(mass[z] for z in path)
+        if mode == "feedback" and account.feedback_status["action_refined"]:
+            refined += weight
         low += weight * state.approved
         high += weight * (state.possible_hit is not None)
         early += weight * (state.possible_hit or n)
@@ -141,16 +154,27 @@ def policy_passage(lock_text, law, *, max_visits=100_000, max_work=500_000):
         or not pilot < early <= late <= n
     ):
         raise ArithmeticError("policy and oracle disagree about feasible passage")
-    return PolicyPassage(Passage((low, high), (early, late)), best, pilot, raw)
+    return PolicyPassage(
+        Passage((low, high), (early, late)),
+        best,
+        pilot,
+        raw,
+        status.get("information", "none"),
+        status.get("parameter_source", "undisclosed"),
+        refined,
+    )
 
 
 def main(argv=None):
+    from .__main__ import require_score_lock
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("lock", type=Path)
     parser.add_argument("rows", type=Path)
     args = parser.parse_args(None if argv is None else list(map(str, argv)))
     try:
         lock = args.lock.read_text(encoding="utf-8-sig")
+        require_score_lock(lock)
         with args.rows.open(encoding="utf-8-sig") as rows:
             result = run(lock, rows)
         print(json.dumps(result, default=_exact, sort_keys=True))

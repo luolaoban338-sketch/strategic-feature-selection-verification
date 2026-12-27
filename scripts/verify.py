@@ -48,6 +48,7 @@ def verify_manifest():
     public.update(
         [
             "README.md",
+            "STAGE_ONE.md",
             "ALGORITHMS.md",
             "THEORY.md",
             "RATES.md",

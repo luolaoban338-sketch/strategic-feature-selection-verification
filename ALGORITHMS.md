@@ -32,7 +32,9 @@ The first command invoking Python checks file identities, the archived Lean evid
 
 ### Same clock and information
 
-All score APIs take the original contrast $Z$ of candidate loss minus the tolerated baseline loss. The bound $Z\le U$ is locked in advance. The total deadline $n$ includes every paid observation. The historical account waits through $m$ rows. The feedback account has its own explicit `pilot` count, defaulting to zero. A composite account starts immediately. Its historical holding alone waits through $m$. All stakes have the common legal interval including zero.
+The streaming account takes the original contrast $Z$ of candidate loss minus the tolerated baseline loss. Scalar files require the top-level lock field `"score_convention": "raw_contrast"`. The historical portfolio and the helper `ExactSegment.curve` use $S=-Z/U$. Use `ExactSegment.raw_contrast(x, y, t)` to feed the streaming verifier. See the [interface map](STAGE_ONE.md#input-units).
+
+The bound $Z\le U$ is locked in advance. The total deadline $n$ includes every paid observation. The historical account waits through $m$ rows. The feedback account has its own explicit `pilot` count, defaulting to zero. A composite account starts immediately. Its historical holding alone waits through $m$. All stakes have the common legal interval including zero.
 
 In a feedback lock, `settings` may specify `pilot`, `raw`, `v_star`, `xi` and `dps`. In a composite lock the optional settings are `weights` and `depth`. Unrecognized fields, duplicate keys, illegal stakes, out-of-domain scores and incompatible inputs cause errors. A truncated file with `done=false` is an unfinished prefix. Each score is charged once. A crossing that cannot be separated by the numerical enclosure never authorizes approval.
 
@@ -108,8 +110,9 @@ The directory must be writable for a fresh build. It contains `lean-4.24.0-windo
 | [Adaptation](lean/Adaptation.lean) | Projected block maximization, pilot gate, last-block feasibility, tolerance and interpolation identities. |
 | [Feedback](lean/Feedback.lean) | Anytime error control for any measurable predictable proposal projected onto the legal interval, under the integrable conditional null and almost-sure score cap. A reported event must imply exact passage. |
 | [Cover](lean/Cover.lean) | Antitonicity of the historical action in absolute past scores, rectangle extrema, propagation under outward rounding and joint passage from cellwise crossings. |
+| [Revision](lean/Revision.lean) | Unit conversion, subset bounds, cap comparison, centered log sums, tilt rescaling, loss decomposition, predictable ONS and empirical Bernstein updates, repeated Holm and closed mean control given the intersection bound. |
 
-The audited set contains 217 named theorems and lemmas across 16 modules. It includes 151 earlier results and 66 additions. The additions contain 16 concrete positive certificate evaluations. A separate [negative check](examples/InvalidCertificates.lean) raises each quoted minimum or makes the stake negative. Lean evaluates all 32 modified certificates to false. These separate examples are excluded from the declaration count. The public replay script checks them automatically in the same Lean session as the axiom audit.
+The [run record](lean/Lean_run.json) gives declaration counts by module. It includes 16 concrete positive certificate evaluations. A separate [negative check](examples/InvalidCertificates.lean) raises each quoted minimum or makes the stake negative. Lean evaluates all 32 modified certificates to false. These separate examples are excluded from the declaration count. The public replay script checks them automatically in the same Lean session as the axiom audit.
 
 The formalization concerns the listed mathematical statements. Python execution, numerical quadrature, root isolation, pruning of the full stopping frontier, computation of the rational rate witnesses and the asymptotic expansions have separate checks or analytic arguments. The project has no end-to-end proof of the Python runtime or of the entire companion.
 

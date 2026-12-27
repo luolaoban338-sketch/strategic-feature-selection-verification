@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from fractions import Fraction as F
 
 from .exact import as_fraction
+from .evalues import PredictableUpdate
 from .history import Bounds, Design, ONE, ZERO, StakeHistory, multiply_bounds, ordered
 
 
@@ -81,7 +82,11 @@ class Account:
             raise TypeError("expected a locked Design")
         if type(raw) is not bool or type(stop_on_hit) is not bool:
             raise TypeError("raw and stop_on_hit must be booleans")
-        if policy is not None and not callable(policy):
+        if (
+            policy is not None
+            and not callable(policy)
+            and not isinstance(policy, PredictableUpdate)
+        ):
             raise TypeError("expected a predictable policy")
         self._design = design
         self._U = as_fraction(U)
@@ -90,6 +95,11 @@ class Account:
         self._cap = design.c / self._U
         self._raw = raw
         self._policy = policy
+        self._update = (
+            policy.bind(design, self._U, raw)
+            if isinstance(policy, PredictableUpdate)
+            else None
+        )
         self._stop = stop_on_hit
         self._book = StakeHistory(self._cap, design.radius, design.digits)
         self._past = []
@@ -100,9 +110,15 @@ class Account:
     def _prepare(self):
         self._clip = None
         if self._policy is None:
-            self._next = ZERO if self._state.labels < self._design.m else self._book.bounds()
+            self._next = (
+                ZERO if self._state.labels < self._design.m else self._book.bounds()
+            )
             return
-        action = self._policy(Past(self._design, self._U, tuple(self._past)))
+        action = (
+            self._update.stake()
+            if self._update is not None
+            else self._policy(Past(self._design, self._U, tuple(self._past)))
+        )
         if isinstance(action, Bet):
             if action.clip is not None:
                 self._clip = as_fraction(action.clip)
@@ -148,6 +164,8 @@ class Account:
         if not done:
             if self._policy is None:
                 self._book.add(z)
+            elif self._update is not None:
+                self._update.add(z)
             else:
                 self._past.append(z)
             self._prepare()

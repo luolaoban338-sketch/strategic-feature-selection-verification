@@ -10,15 +10,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 from fractions import Fraction as F
 from itertools import product
-from math import exp, floor, fsum, inf, isfinite, isqrt, log, log1p, sqrt
+from math import exp, floor, fsum, inf, isfinite, isqrt, lcm, log, sqrt
 from statistics import NormalDist
 
 import numpy as np
 
-from .exact import _items
+from .exact import NormalizedGain, _items
 
 
 def _rational(x):
+    if isinstance(x, NormalizedGain):
+        raise ValueError("expected original contrast Z, received normalized gain")
     if isinstance(x, (bool, np.bool_)):
         raise TypeError("expected a real number")
     if isinstance(x, (float, np.floating)):
@@ -162,6 +164,37 @@ def dynamic_terms(law):
         return _dynamic(*_array(_atoms(law)))
 
 
+def _raw_gain_bounds(value):
+    """Enclose -log(1-value) for rational value < 1, even at tiny scales."""
+    lo, hi = _logs(1 / (1 - value))
+    # Supporting lines for log at 1 and at 1-value. The gap is quadratic
+    # in value while the absolute precision of _logs is fixed.
+    return max(lo, value), min(hi, value / (1 - value))
+
+
+def _zero_rate(atoms, stake, n, alpha):
+    """Check a near-zero drift by clearing rational weights in the log sum.
+
+    Only used when the sign is unresolved. Bound the size of the exact
+    product and leave difficult signs unresolved rather than guessing zero.
+    """
+    factors = [(1 - stake * x, p) for x, p in atoms]
+    if n is not None:
+        factors.append((alpha, F(1, n)))
+    common = lcm(*(p.denominator for _, p in factors))
+    budget = 1_000_000
+    product_value = F(1)
+    for factor, p in factors:
+        power = (p * common).numerator
+        budget -= power * max(
+            factor.numerator.bit_length(), factor.denominator.bit_length()
+        )
+        if budget < 0:
+            return False
+        product_value *= factor**power
+    return product_value <= 1
+
+
 def raw_rate(law, stake, *, U, c, n=None, alpha=None):
     """I(lambda,0) for a fixed positive bet, or I(lambda,D/(n lambda)).
 
@@ -174,25 +207,35 @@ def raw_rate(law, stake, *, U, c, n=None, alpha=None):
         raise ValueError("invalid endpoint, cap or stake")
     if (n is None) != (alpha is None):
         raise ValueError("provide both n and alpha, or neither")
+    lo = hi = F(0)
     if n is not None:
         _size(n)
-        alpha = _alpha(alpha)
+        alpha = _rational(alpha)
+        if not 0 < alpha < 1:
+            raise ValueError("expected a level strictly between zero and one")
+        lo, hi = (x / n for x in _raw_gain_bounds(1 - alpha))
     if stake == 0:
         return 0.0
-    z, p = _array(atoms)
-    lam = _num(stake)
+    bounds = [_raw_gain_bounds(stake * x) for x, _ in atoms]
+    probs = tuple(p for _, p in atoms)
+    if lo + sum(p * a for (a, _), p in zip(bounds, probs)) >= 0:
+        return 0.0
+    if hi + sum(p * b for (_, b), p in zip(bounds, probs)) >= 0:
+        if _zero_rate(atoms, stake, n, alpha):
+            return 0.0
+        raise ArithmeticError("unresolved log drift, use check_raw for bounds")
+
+    # The transform minimizes over all nonnegative tilts. Scale the entire
+    # shifted vector in rational arithmetic before converting to binary64.
+    # The factor two on these midpoints is common and cancels as well.
+    values = [a + b + lo + hi for a, b in bounds]
+    scale = max(map(abs, values))
+    gains = np.array([_num(x / scale) for x in values])
+    p = np.array([_num(weight) for weight in probs])
     with np.errstate(over="raise", divide="raise", invalid="raise", under="ignore"):
-        # Divide Y by a positive common factor in the transform. Work in log
-        # units where a very small or very large score cannot overflow Y.
-        gains = []
-        for val, (x, _) in zip(z, atoms):
-            if abs(stake * x) < F(1, 2):
-                gains.append(-log1p(-lam * val))
-            else:
-                factor = 1 - stake * x
-                gains.append(log(factor.denominator) - log(factor.numerator))
-        d = 0.0 if n is None else -log(alpha) / n
-        return _minimum(np.array(gains) + d, p)[1]
+        if len(set(gains)) != len(gains) or fsum(gains * p) >= 0:
+            raise ArithmeticError("precision loss in the raw transform")
+        return _minimum(gains, p)[1]
 
 
 @dataclass(frozen=True)
@@ -203,6 +246,7 @@ class JointExpansion:
     leading: float
     log_sum: float
     effective_gamma: float
+    relative_log_sum: float
 
 
 def _independent_rows(rows):
@@ -218,6 +262,17 @@ def _independent_rows(rows):
             pos = next(i for i, x in enumerate(work) if x)
             pivots[pos] = [x / work[pos] for x in work]
             yield vector
+
+
+def _cube_indices(coordinate, n, closed):
+    """Exact floor and boundary test for sqrt(n) times a binary64 coordinate."""
+    x = F.from_float(coordinate)
+    a = n * x.numerator**2
+    b = x.denominator**2
+    root = isqrt(a // b)
+    boundary = root**2 * b == a
+    i = root if x >= 0 else -root - int(not boundary)
+    return (i - 1, i) if closed and boundary else (i,)
 
 
 def joint_expansion(rows, *, n, alpha, closed=True, max_cubes=100000):
@@ -247,30 +302,41 @@ def joint_expansion(rows, *, n, alpha, closed=True, max_cubes=100000):
     terms = tuple(dynamic_terms(tuple(zip(col, weights))) for col in zip(*vectors))
     basis = tuple(_independent_rows(vectors))
     coords = tuple(
-        tuple(float(vec[j]) * row.t for vec in basis) for j, row in enumerate(terms)
+        tuple(_num(vec[j] * F(row.t)) for vec in basis) for j, row in enumerate(terms)
     )
+    # Treat estimated coefficients as dyadics. First remove the common
+    # leading term, then add the logarithmic terms. Even the difference
+    # between two leading terms can be lost if each is rounded separately.
+    quantile = -NormalDist().inv_cdf(_alpha(alpha))
+    scale = F(sqrt(n)) * F(quantile)
+    leading = tuple(-n * F(term.information) + scale * F(term.s) for term in terms)
+    largest = max(leading)
+    ln = log(n)
     maxima = {}
-    largest = -inf
-    for term, point in zip(terms, coords):
-        first, second, third = term.log_miss_terms(n, alpha)
-        largest = max(largest, first + second)
+    for term, point, base in zip(terms, coords, leading):
+        relative = _num(base - largest + F(term.gamma) * F(ln))
         cells = []
         count = 1
         for coordinate in point:
-            x = sqrt(n) * coordinate
-            i = floor(x)
-            cells.append((i - 1, i) if closed and i == x else (i,))
+            cells.append(_cube_indices(coordinate, n, closed))
             count *= len(cells[-1])
             if count > max_cubes:
                 raise ValueError("too many boundary cubes")
         for key in product(*cells):
-            maxima[key] = max(maxima.get(key, -inf), first + second + third)
+            maxima[key] = max(maxima.get(key, -inf), relative)
             if len(maxima) > max_cubes:
                 raise ValueError("too many occupied cubes")
     pivot = max(maxima.values())
-    log_sum = pivot + log(fsum(exp(value - pivot) for value in maxima.values()))
+    relative_sum = pivot + log(fsum(exp(value - pivot) for value in maxima.values()))
+    log_sum = _num(largest + F(relative_sum))
     return JointExpansion(
-        terms, coords, len(maxima), largest, log_sum, (log_sum - largest) / log(n)
+        terms,
+        coords,
+        len(maxima),
+        _num(largest),
+        log_sum,
+        relative_sum / ln,
+        relative_sum,
     )
 
 
@@ -847,7 +913,7 @@ def check_raw(law, stake, *, U, c, n=None, alpha=None):
         level = _rational(alpha)
         if not 0 < level < 1:
             raise ValueError("invalid alpha")
-        low, high = (x / n for x in _logs(1 / level))
+        low, high = (x / n for x in _raw_gain_bounds(1 - level))
 
     def interval(lo, hi):
         kind = "raw_fixed" if n is None else "raw_deadline_transform"
@@ -858,16 +924,16 @@ def check_raw(law, stake, *, U, c, n=None, alpha=None):
     z, p = zip(*atoms)
     # The tangent bounds v <= -log(1-v) <= v/(1-v) remain informative
     # even when the stake lies below the absolute mesh of the log series.
-    intervals = [_logs(1 / (1 - stake * x)) for x in z]
-    base = [(max(a, stake * x) + low) / stake for (a, _), x in zip(intervals, z)]
-    top = [
-        (min(b, stake * x / (1 - stake * x)) + high) / stake
-        for (_, b), x in zip(intervals, z)
-    ]
+    intervals = [_raw_gain_bounds(stake * x) for x in z]
+    base = [a + low for a, _ in intervals]
+    top = [b + high for _, b in intervals]
     if sum(w * x for w, x in zip(p, base)) >= 0:
         return interval(F(0), F(0))
     if max(base) <= 0:
         raise ArithmeticError("cannot resolve positive transformed score")
+    scale = max(map(abs, base))
+    base = [x / scale for x in base]
+    top = [x / scale for x in top]
     try:
         t, _, weights = _minimum(
             np.array(list(map(_num, base))), np.array(list(map(_num, p)))
@@ -909,3 +975,83 @@ def compare_intervals(historical, raw, *, pilot_ratio, immediate=False):
     if historical.upper < raw.lower * factor:
         return "raw"
     return "unresolved"
+
+
+@dataclass(frozen=True)
+class LogMissRatio:
+    """Exact ratio and bounds on its natural logarithm.
+
+    A positive miss divided by zero gives positive infinity. A ratio of
+    zero to zero is undefined and all three fields are None.
+    """
+
+    ratio: F | float | None
+    lower: F | float | None
+    upper: F | float | None
+
+
+def _loss(a, b):
+    if b == 0:
+        return LogMissRatio(inf, inf, inf) if a else LogMissRatio(None, None, None)
+    ratio = a / b
+    # Tangents to log also give useful bounds for a ratio close to unity.
+    lo, hi = _logs(ratio)
+    return LogMissRatio(ratio, max(lo, 1 - 1 / ratio), min(hi, ratio - 1))
+
+
+@dataclass(frozen=True)
+class PolicyLogLoss:
+    """Miss probabilities for the same law, total budget, level and cap."""
+
+    n: int
+    pilot: int
+    raw: bool
+    miss: F
+    oracle_miss: F
+    immediate_raw_miss: F
+
+    @property
+    def information(self) -> LogMissRatio:
+        """Executable policy relative to the same-clock, same-multiplier optimum."""
+        return _loss(self.miss, self.oracle_miss)
+
+    @property
+    def clock_penalty(self) -> LogMissRatio:
+        """Includes the multiplier difference when the first oracle clips."""
+        return _loss(self.oracle_miss, self.immediate_raw_miss)
+
+    @property
+    def total(self) -> LogMissRatio:
+        """Evaluate directly so a 0/0 component cannot obscure a positive miss."""
+        return _loss(self.miss, self.immediate_raw_miss)
+
+
+def policy_log_loss(lock_text, law, *, max_visits=100_000, max_work=500_000):
+    """Evaluate the two comparisons on pp. XXXV–XXXVI for a locked policy.
+
+    Integrate all iid paths, including the pilot, before taking logs.
+    The law enters only the outer summation and the two oracle recursions.
+    max_work applies separately to each oracle.
+    """
+    from .advanced import _account, policy_passage
+    from .oracle import optimal_deadline
+
+    _, design, U, raw, pilot, _ = _account(lock_text)
+    # Preserve both levels of a one-shot iterable for the second oracle.
+    atoms = tuple(_items(row) for row in _items(law))
+    result = policy_passage(lock_text, atoms, max_visits=max_visits, max_work=max_work)
+    miss = 1 - result.certified_power
+    oracle = 1 - result.optimal_power
+    immediate = optimal_deadline(
+        atoms,
+        n=design.n,
+        m=0,
+        alpha=design.alpha,
+        U=U,
+        c=design.c,
+        multiplier="raw",
+        max_work=max_work,
+    ).miss
+    if not 0 <= immediate <= oracle <= miss <= 1:
+        raise ArithmeticError("inconsistent miss probabilities across clocks")
+    return PolicyLogLoss(design.n, pilot, raw, miss, oracle, immediate)

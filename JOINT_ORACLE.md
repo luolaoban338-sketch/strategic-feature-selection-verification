@@ -23,6 +23,9 @@ stakes_after_first_symbol = r.optimum.feedback((0,))
 The result stores the nondominated deterministic policies in increasing order of power. Its optimum minimizes expected use among the maximizers of joint power. Feedback returns the next fractions from a past sequence of symbol indices. It returns an empty tuple upon stopping and rejects a history extending past a stop. Lock a single policy or draw the independent mixture component before verification. These calculations require the supplied law. They do not fit one to verification data.
 
 ```python
+from fractions import Fraction as F
+from strategic_rc.joint_oracle import joint_deadline
+
 trade = [((-1,), F(1, 5)), ((-2,), F(3, 10)), ((1,), F(1, 2))]
 r = joint_deadline(trade, n=2, alpha=F(2, 3), U=1, c=F(1, 2))
 fixed = r.for_power(F(21, 40))
@@ -89,6 +92,7 @@ The caller must establish that the cells cover the actual family, that their sco
 ## Enclosing a continuum of costs
 
 ```python
+from fractions import Fraction as F
 from strategic_rc.exact import ExactSegment
 from strategic_rc.joint_oracle import joint_continuum
 
