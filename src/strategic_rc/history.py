@@ -1,4 +1,4 @@
-"""Theorem II, p. IX. Enclose the original real-valued historical action.
+"""Theorem 2, p. 9. Enclose the original real-valued historical action.
 
 All public score inputs are *unnormalized* paired differences Z, bounded
 above by U. Arithmetic uses rational inequalities, including the threshold
@@ -141,7 +141,7 @@ class StakeHistory:
     At a given count i of saturated observations, discarding the largest
     i squares minimizes the remaining norm. Hence no smaller squares need
     individual storage. A zero remaining norm permits the cap even when
-    i equals the radius. See the companion, p. CCXCVIII.
+    i equals the radius. See the companion, p. 298.
     """
 
     def __init__(self, cap, radius, digits=40):

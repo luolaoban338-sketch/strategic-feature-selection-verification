@@ -2,7 +2,7 @@
 
 [Implementation](src/strategic_rc/static.py) · [Independent tests](tests/test_static.py)
 
-This finite-law comparison implements the first-passage identities and the constant-stake optimization in the proof companion, pages CCLXXII–CCLXXIV. A single stake is chosen for the entire active block, with full knowledge of the supplied law and deadline. It can change across budgets. A feedback policy can instead change its stake after each observation. Those policies are optimized separately in [oracle.py](src/strategic_rc/oracle.py).
+This finite-law comparison implements the first-passage identities and the constant-stake optimization in the proof companion, pages 272–274. A single stake is chosen for the entire active block, with full knowledge of the supplied law and deadline. It can change across budgets. A feedback policy can instead change its stake after each observation. Those policies are optimized separately in [oracle.py](src/strategic_rc/oracle.py).
 
 ## Usage
 
@@ -32,22 +32,22 @@ The ordered law contains pairs of score and probability. The total budget `n` in
 
 ## The two passage calculations
 
-Write $o,u$ for zero and unity and $D=u/\alpha$ for the wealth target. At fixed stake $\lambda$, each factor $u-\lambda Z$ is positive. The survival calculation propagates masses on exact rational wealth values, coalescing equal products. It removes each product at least $D$ immediately. The mass removed is the first-hit probability at that draw.
+Let $D=1/\alpha$ be the wealth target. At fixed stake $\lambda$, each factor $1-\lambda Z$ is positive. The survival calculation propagates masses on exact rational wealth values, coalescing equal products. It removes each product at least $D$ immediately. The mass removed is the first-hit probability at that draw.
 
-For a separate calculation, let $\nu_j$ be the unrestricted distribution of the product through draw $j$ and $\mu_j$ its image under $w\mapsto\max\{u,w\}$. Denote multiplicative convolution by $\star$. Exponentiating the first-maximum identity gives the distribution of the running peak including initial wealth,
+For a separate calculation, let $\nu_j$ be the unrestricted distribution of the product through draw $j$ and $\mu_j$ its image under $w\mapsto\max\{1,w\}$. Denote multiplicative convolution by $\star$. Exponentiating the first-maximum identity gives the distribution of the running peak including initial wealth,
 
 $$
- H_o=\delta_u,\qquad H_j=j^{-u}\sum_{i=u}^j\mu_i\star H_{j-i}.
+ H_0=\delta_1,\qquad H_j=\frac{1}{j}\sum_{i=1}^j\mu_i\star H_{j-i}\quad (j\ge 1).
 $$
 
-The implementation keeps $\nu_j$ unrestricted. A large product can subsequently decline. Once transformed, each operand of the peak convolution has support above or at unity. Terms at or above the target can be omitted from this convolution when computing only the strict miss mass. Consecutive differences then give the first-hit probabilities.
+The implementation keeps $\nu_j$ unrestricted. A large product can subsequently decline. Once transformed, each operand of the peak convolution has support in $[1,\infty)$. Terms at or above the target can be omitted from this convolution when computing only the strict miss mass. Consecutive differences then give the first-hit probabilities.
 
 ## Optimizing over a closed interval
 
 Each prefix count vector $a$ yields a polynomial in the stake,
 
 $$
- P_a(t)=\alpha\prod_i(u-tz_i)^{a_i}-u .
+ P_a(t)=\alpha\prod_i(1-tz_i)^{a_i}-1.
 $$
 
 Its nonnegative sign marks a hit at that prefix. Every polynomial starts negative at the origin. Simultaneous real-root isolation partitions the full allowed interval at all distinct roots and at its endpoints. Within an open component every decision is constant. At each root all vanishing polynomials count as hits, including even-multiplicity tangencies. Only odd multiplicities reverse the sign for the following component. Grouped count states propagate the surviving mass through every prefix under this sign pattern. No independence of the hit events is used.

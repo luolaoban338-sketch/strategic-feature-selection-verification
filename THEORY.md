@@ -1,7 +1,7 @@
 # Strategic risk certification after model selection
 
 **Implementation note for the English research manuscript and proof companion**
-The reference procedure is the single historical account on page IX of *Certifying risk in strategic regression*. The verification command uses that account by default. The older portfolio in `evalues.py` is retained for reproducibility.
+The reference procedure is the single historical account on page 9 of *Certifying risk in strategic regression*. The verification command uses that account by default. The older portfolio in `evalues.py` is retained for reproducibility.
 
 ## Reproduce the checks
 
@@ -47,12 +47,12 @@ Local approvals use `pvalue_upper`. The family rule `e_holm` uses simultaneous l
 
 | Result | Implementation | Interpretation |
 |---|---|---|
-| Proposition I, pp. II–V | [bias.py](src/strategic_rc/bias.py) | Population shift, strict sign reversal, exact triple-median target for a finite law, and grouped sample statistic. Equality of the limiting contrast to zero leaves the decision open |
+| Proposition 1, pp. 2–5 | [bias.py](src/strategic_rc/bias.py) | Population shift, strict sign reversal, exact triple-median target for a finite law, and grouped sample statistic. Equality of the limiting contrast to zero leaves the decision open |
 | Strategic selection | [selection.py](src/strategic_rc/selection.py), [search.py](src/strategic_rc/search.py), [exact.py](src/strategic_rc/exact.py) | `select_segment` minimizes validation loss over the supplied subset and penalty grid, using both endpoints for worst individual MSE. It locks the exact binary values of the selected coefficients. Certification evaluates the full paired contrast over the segment |
-| Theorem I, pp. VI–VIII | [sequential.py](src/strategic_rc/sequential.py), [family.py](src/strategic_rc/family.py) | Fresh rows, closed cap, optional predictable actions, running maxima including initial wealth, fixed sequence or repeated Holm |
-| Theorem II, pp. IX–XIV | [history.py](src/strategic_rc/history.py), [power.py](src/strategic_rc/power.py) | Past truncated squares, detection constants, variance threshold and sufficient and necessary budget bounds |
-| Raw comparison and stopping, pp. XXIX–XXXVII | [finite_law.py](src/strategic_rc/finite_law.py), [oracle.py](src/strategic_rc/oracle.py) | Exact probability mass on finite trees, bounds on first passage and paid rows, Bellman optimization over a continuous stake interval for a known finite law |
-| Shared costs, p. XXXVIII and companion pp. CCXCVIII–CCC | [continuum.py](src/strategic_rc/continuum.py) | Whole-cell enclosures of the original costwise historical accounts. A coarse partition can delay a decision |
+| Theorem 1, pp. 6–8 | [sequential.py](src/strategic_rc/sequential.py), [family.py](src/strategic_rc/family.py) | Fresh rows, closed cap, optional predictable actions, running maxima including initial wealth, fixed sequence or repeated Holm |
+| Theorem 2, pp. 9–14 | [history.py](src/strategic_rc/history.py), [power.py](src/strategic_rc/power.py) | Past truncated squares, detection constants, variance threshold and sufficient and necessary budget bounds |
+| Raw comparison and stopping, pp. 29–37 | [finite_law.py](src/strategic_rc/finite_law.py), [oracle.py](src/strategic_rc/oracle.py) | Exact probability mass on finite trees, bounds on first passage and paid rows, Bellman optimization over a continuous stake interval for a known finite law |
+| Shared costs, p. 38 and companion pp. 298–300 | [continuum.py](src/strategic_rc/continuum.py) | Whole-cell enclosures of the original costwise historical accounts. A coarse partition can delay a decision |
 
 ### Historical and raw accounts
 
@@ -69,7 +69,7 @@ immediate = verify_scores(design, 1, scores, raw=True,
                           policy=lambda past: past.cap / past.design.n)
 ```
 
-A custom policy receives `Past(design, U, scores)` before each observation, including the first. It may return a stake, or a `Bet(stake, clip)` for Theorem I. Zero is legal. A custom policy specifies its own waiting schedule. It must use only previously available information. The historical account uses a paid pilot and never consults the unknown moment or gap. Its same-stake raw comparator dominates it pathwise. Performance against a specified static stake does not establish superiority over all raw strategies.
+A custom policy receives `Past(design, U, scores)` before each observation, including the first. It may return a stake, or a `Bet(stake, clip)` for Theorem 1. Zero is legal. A custom policy specifies its own waiting schedule. It must use only previously available information. The historical account uses a paid pilot and never consults the unknown moment or gap. Its same-stake raw comparator dominates it pathwise. Performance against a specified static stake does not establish superiority over all raw strategies.
 
 For finite costs, `FamilyVerifier` uses one simultaneous upper bound per candidate. All accounts see the same paid rows. Fixed sequence, Holm and fallback receive the maximum running p-value over costs. The closed mean procedure uses the minimum simultaneous current capital instead. See the [family rules](STAGE_ONE.md#cost-and-family-decisions) for level allocation and graph requirements. The finite design splits the miss target across candidate–cost pairs. A union bound gives simultaneous local detection when every required alternative satisfies its gap condition. Transferring that event to approval requires a separate implication for the chosen rule. Custom callbacks must use only information available before each row.
 
@@ -94,31 +94,45 @@ result = compare_deadline(small, 1, [(-8, F(1, 3)), (1, F(2, 3))])
 
 ## Arithmetic and power
 
-For readability below, $o$ and $u$ denote zero and unity, $\bar v=u-v$, $d(v)=v+v$, and $q(v)=v\cdot v$. Write $\beta_\star$ for an equal share of the miss allowance, so $\beta_\star+d(\beta_\star)=\beta$. Put $L=-\log(\alpha\beta_\star)$, $R=\exp(u)L$ and $b=c/U$.
+Split the miss allowance equally among the three failure events. Set $\beta_\star=\beta/3$, $L=-\log(\alpha\beta_\star)=\log(3/(\alpha\beta))$, $R=\mathrm{e}L$ and $b=c/U$.
 
-The action maximizes $\lambda\in[o,b]$ subject to $\sum_{i<t}\min\{q(\lambda Z_i),u\}\le R$. For any chosen count of saturated terms, discarding the largest absolute scores minimizes the remaining squared norm. The implementation keeps the total norm and the largest required terms. With radius $r$, after discarding $i<r$ terms, the candidate squared action is the smaller of $q(b)$ and $(r-i)$ divided by the remaining squared norm. The cap applies when the number of nonzero terms is at most $r$. Once discarding a term stops increasing the ratio, the next smaller term cannot increase it either. This gives the same maximum as the subset representation in the companion.
+At each active draw $t>m$, choose the largest $\lambda\in[0,b]$ satisfying
+
+$$
+\sum_{i<t}\min\{(\lambda Z_i)^2,1\}\le R.
+$$
+
+For each possible number of saturated terms, discarding the largest absolute scores minimizes the remaining squared norm. The implementation keeps the total squared norm and the largest required terms. At a given radius $r$, let $S_i$ be the remaining sum of squares after discarding $i<r$ terms. For $S_i>0$, the candidate squared stake is $\min\{b^2,(r-i)/S_i\}$. The cap applies when the number of nonzero terms is at most $r$. Once discarding a term stops increasing the ratio, the next smaller term cannot increase it either. This gives the same maximum as the subset representation in the companion.
 
 Rational series with tail bounds enclose $R$. Integer square roots enclose each stake. After every multiplication the lower wealth rounds down and the upper wealth rounds up on a fixed rational grid in each binary scale interval. Both rounding maps are increasing. Consequently the raw and clipped accounts retain their order even at the numerical boundary.
 
 ### Sufficient local precision
 
-The following implementation bound explains `Design.precision_sufficient`. Let $[l,h]$ enclose $R$, $j=\lfloor h\rfloor$ and $e$ be the mesh bound used for relative rounding in `history.py`. Suppose $l>j$. All admissible discard counts agree between the two radii. For each count $i\le j$,
+The following bound explains `Design.precision_sufficient`. Let $[\ell,h]$ enclose $R$, set $j=\lfloor h\rfloor$ and let $\eta=2^{-(4d+4)}$ be the relative rounding bound for `digits` $=d$ in `history.py`. Suppose $\ell>j$. Both radii then allow the same discard counts. For each $i\le j$,
 
 $$
-\sqrt{(h-i)/(l-i)}\le u+(h-l)/d(l-j).
+\sqrt{\frac{h-i}{\ell-i}}\le 1+\frac{h-\ell}{2(\ell-j)}.
 $$
 
-Taking the maximum, imposing the common cap and including square-root rounding gives an upper to lower stake ratio at most
+Taking the maximum, imposing the common cap and including square-root rounding gives an upper-to-lower stake ratio of at most
+
 $$
-r=\left(u+\frac{h-l}{d(l-j)}\right)\frac{u+e}{\bar e}.
+r_\lambda=\left(1+\frac{h-\ell}{2(\ell-j)}\right)\frac{1+\eta}{1-\eta}.
 $$
 
-For a negative score the exact factor divided by its lower enclosure is at most $r$, including on the clipping plateau. For a nonnegative score the denominator is at least $\bar c$ and the difference is at most $c(r-u)$. Including product rounding gives the per-draw bound $u+v$ with
+For a negative score the exact factor divided by its lower enclosure is at most $r_\lambda$, including on the clipping plateau. For a nonnegative score the denominator is at least $1-c$ and the difference is at most $c(r_\lambda-1)$. Including product rounding gives the per-draw bound $1+v$ with
+
 $$
-v=\frac{u+\max\{u,c/\bar c\}(r-u)}{\bar e}-u .
+v=\frac{1+\max\{1,c/(1-c)\}(r_\lambda-1)}{1-\eta}-1.
 $$
 
-Write $k=n-m$ and $A=u+d(\bar\alpha)$. If $kvA\le d(\bar\alpha)$, the accumulated ratio is at most $(u+v)^k\le u/(u-kv)\le A$. A software miss then implies that exact terminal wealth is below $A/\alpha$. In the bracket proof each scale failure costs at most $\alpha\beta_\star$. At inverse power $s$ the wealth failure on the bracket costs at most $A^s\beta_\star$. Since $o<s\le u$, their sum is at most $\beta$. Thus this arithmetic check suffices to preserve the manuscript's local power implication under its original assumptions. It is separate from checking the population gap. Failure of the precision check leaves the one-sided approval guarantee intact.
+Write $k=n-m$ and $A=3-2\alpha$. If $kvA\le 2(1-\alpha)$, the accumulated ratio satisfies
+
+$$
+(1+v)^k\le\frac{1}{1-kv}\le A.
+$$
+
+A software miss then implies that exact terminal wealth is below $A/\alpha$. In the bracket proof each of the two scale failures costs at most $\alpha\beta_\star$. At inverse power $s$ the wealth failure on the bracket costs at most $A^s\beta_\star$. Since $0<s\le 1$ and $A\ge 1$, the total is at most $(2\alpha+A^s)\beta_\star\le 3\beta_\star=\beta$. Thus this arithmetic check suffices to preserve the manuscript's local power implication under its original assumptions. It is separate from checking the population gap. Failure of the precision check leaves the one-sided approval guarantee intact.
 
 ### Continuous costs
 

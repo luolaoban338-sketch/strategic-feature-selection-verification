@@ -28,7 +28,7 @@ class Past:
 
 @dataclass(frozen=True)
 class Bet:
-    """A Theorem I action. None uses the reciprocal clip when betting."""
+    """A Theorem 1 action. None uses the reciprocal clip when betting."""
 
     stake: F
     clip: F | None = None

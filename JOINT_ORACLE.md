@@ -1,6 +1,6 @@
 # Joint power and the cost of earlier approval
 
-This note accompanies the [finite-law optimizer](src/strategic_rc/joint_oracle.py) and its [independent checks](tests/test_joint_oracle.py). It concerns the known-law comparison on pages XXXVI–XXXVIII of the research note and the stopping objective on page CCCXLV of the companion. The implementation computes finite-deadline values. The asymptotic formula in the manuscript addresses a different question about the behavior of a sequence of deadlines.
+This note accompanies the [finite-law optimizer](src/strategic_rc/joint_oracle.py) and its [independent checks](tests/test_joint_oracle.py). It concerns the known-law comparison on pages 36–38 of the research note and the stopping objective on page 345 of the companion. The implementation computes finite-deadline values. The asymptotic formula in the manuscript addresses a different question about the behavior of a sequence of deadlines.
 
 ## Inputs and decisions
 
@@ -38,26 +38,26 @@ A relative miss allowance bounds the miss probability by a specified multiple of
 
 ## Backward pricing
 
-Write $o$ and $u$ for zero and unity, and $d(w)=w+w$. Capitals are measured in target units. At a single cost suppose that matching a chosen joint stopping tree requires child capitals $r_i$ on symbols $i$. Let $b=c/U$ and denote parent capital by $w$. With dollar stake $x$, the parent must satisfy
+Measure capital in units of the target wealth. At a single cost suppose that matching a chosen joint stopping tree requires child capitals $r_i$ on symbols $i$. Let $b=c/U$ and denote parent capital by $w$. With dollar stake $x$, the parent must satisfy
 
 $$
-o\le x\le bw,\qquad w-xz_i\ge r_i.
+0\le x\le bw,\qquad w-xz_i\ge r_i.
 $$
 
-Clipping adds $d(w)\ge r_i$ for each symbol. For a negative score put $a_i=-z_i$. For $w\ge o$ the linear constraints imply
+Clipping adds $2w\ge r_i$ for each symbol. For a negative score put $a_i=-z_i$. For $w\ge 0$ the linear constraints imply
 
 $$
 \begin{aligned}
- w&\ge r_j &&(z_j\ge o),\\
- (u+ba_i)w&\ge r_i &&(z_i<o),\\
- (a_i+z_j)w&\ge z_j r_i+a_i r_j &&(z_i<o,\ z_j\ge o).
+ w&\ge r_j &&(z_j\ge 0),\\
+ (1+ba_i)w&\ge r_i &&(z_i<0),\\
+ (a_i+z_j)w&\ge z_j r_i+a_i r_j &&(z_i<0,\ z_j\ge 0).
 \end{aligned}
 $$
 
 These bounds and the possible clipping floors suffice. Indeed, take
 
 $$
- x=\max\big(\{o\}\cup\{(r_i-w)/a_i:z_i<o\}\big).
+ x=\max\big(\{0\}\cup\{(r_i-w)/a_i:z_i<0\}\big).
 $$
 
 The second row gives the cap. The first and third give feasibility for every nonnegative score. Each negative-score constraint follows from the definition of the maximum. Thus the largest capital lower bound is the exact price. Use $x/w$ as the stake at positive price and zero at zero price. At a pilot step the required capital is simply the largest child requirement.
@@ -110,11 +110,11 @@ The observation law now lists feature vectors, responses and masses. A common bo
 
 Restricting the required costs to feasible representatives gives an upper bound on optimal power and a lower bound on minimum duration at any feasible common power. Representatives are grid vertices and midpoints on each coordinate axis. A segment uses its actual cost parameter. An offset rectangle is treated as an outer cover by default. The upper power bound is then unity and the lower time bound is the first eligible draw truncated at the deadline. Enable the representative comparison for a rectangle only if the entire rectangle is the declared target. Arbitrary rectangular corners can be infeasible for a smaller joint cost image.
 
-Let $P_-$ and $P_+$ be the resulting bounds on optimum power. For a miss allowance $a\ge u$, the required power lies between
+Let $P_-$ and $P_+$ be the resulting bounds on optimum power. For a miss allowance $a\ge 1$, the required power lies between
 
 $$
- \max\{o,u-a(u-P_-)\}\quad\text{and}\quad
- \max\{o,u-a(u-P_+)\}.
+ \max\{0,1-a(1-P_-)\}\quad\text{and}\quad
+ \max\{0,1-a(1-P_+)\}.
 $$
 
 Evaluate the cheaper relaxed problem at the smaller target and the pessimistic problem at the larger one. If the latter is unaffordable the deadline still bounds minimum mean use under a relative allowance. For an absolute power target lying strictly above the pessimistic optimum but within the upper bound, feasibility can remain unresolved. In this case the upper time and allocation fields are absent. Equality of the two power bounds resolves optimum power. It need not settle the sample-use optimum. A boundary equality can remain unresolved at every finite resolution.

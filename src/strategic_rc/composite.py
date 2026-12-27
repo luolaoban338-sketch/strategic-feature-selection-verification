@@ -1,4 +1,4 @@
-"""Composite raw benchmark from pp. CCLXXVIII–CCLXXIX of the companion."""
+"""Composite raw benchmark from pp. 278–279 of the companion."""
 
 from dataclasses import replace
 from fractions import Fraction as F

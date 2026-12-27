@@ -159,7 +159,7 @@ def _dynamic(z, p):
 
 
 def dynamic_terms(law):
-    """Known-law coefficients in the main note, p. XXXVII."""
+    """Known-law coefficients in the main note, p. 37."""
     with np.errstate(over="raise", divide="raise", invalid="raise", under="ignore"):
         return _dynamic(*_array(_atoms(law)))
 
@@ -1027,7 +1027,7 @@ class PolicyLogLoss:
 
 
 def policy_log_loss(lock_text, law, *, max_visits=100_000, max_work=500_000):
-    """Evaluate the two comparisons on pp. XXXV–XXXVI for a locked policy.
+    """Evaluate the two comparisons on pp. 35–36 for a locked policy.
 
     Integrate all iid paths, including the pilot, before taking logs.
     The law enters only the outer summation and the two oracle recursions.

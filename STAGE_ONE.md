@@ -4,7 +4,7 @@
 
 [Reference procedure](THEORY.md) · [Implementation checks](tests/test_stage_one.py) · [Lean declarations](lean/Lean_results.tsv)
 
-The question is whether a selected predictor can be approved on fresh observations when deployment changes reported features and the manipulation cost is uncertain. Selection minimizes worst-case validation loss over the supplied candidates. Approval and power analysis use the same paired loss contrast against a locked baseline. The reference account remains the historical rule on page IX of *Certifying risk in strategic regression*.
+The question is whether a selected predictor can be approved on fresh observations when deployment changes reported features and the manipulation cost is uncertain. Selection minimizes worst-case validation loss over the supplied candidates. Approval and power analysis use the same paired loss contrast against a locked baseline. The reference account remains the historical rule on page 9 of *Certifying risk in strategic regression*.
 
 ## A short review path
 
@@ -20,10 +20,10 @@ The first command checks the release files, saved Lean evidence, regenerated pri
 
 | Research question | Implementation | What the result means |
 |---|---|---|
-| Can a location substitution reverse the safety decision? | [Proposition I](src/strategic_rc/bias.py) | The reported sign reversal requires a positive true contrast and a strictly negative proxy limit. Skewness alone does not imply it. |
+| Can a location substitution reverse the safety decision? | [Proposition 1](src/strategic_rc/bias.py) | The reported sign reversal requires a positive true contrast and a strictly negative proxy limit. Skewness alone does not imply it. |
 | Which models reach verification? | [Selection](src/strategic_rc/selection.py) and [search](src/strategic_rc/search.py) | Schur solves and direct refinement support arbitrary dimensions. The optional Pareto order uses validation loss and feature count with deterministic ties. The lock precedes verification. |
-| Can approval be monitored continuously? | [Theorem I](src/strategic_rc/sequential.py) and [families](src/strategic_rc/family.py) | Predictable legal bets and a simultaneous score cap give finite-sample error control under the conditional null. Each paid row counts once across all candidates and costs. |
-| What gap suffices for detection? | [Theorem II](src/strategic_rc/power.py) and [historical action](src/strategic_rc/history.py) | The detection bound uses conditional iid observations, a score moment and a paid split. It applies to the historical rule with the stated precision conditions. |
+| Can approval be monitored continuously? | [Theorem 1](src/strategic_rc/sequential.py) and [families](src/strategic_rc/family.py) | Predictable legal bets and a simultaneous score cap give finite-sample error control under the conditional null. Each paid row counts once across all candidates and costs. |
+| What gap suffices for detection? | [Theorem 2](src/strategic_rc/power.py) and [historical action](src/strategic_rc/history.py) | The detection bound uses conditional iid observations, a score moment and a paid split. It applies to the historical rule with the stated precision conditions. |
 | How much power is lost to learning or waiting? | [Policy evaluation](ADAPTATION.md), [log loss](RATES.md) and [joint optimization](JOINT_ORACLE.md) | Small supplied finite laws permit exhaustive first-passage calculations. Interval and asymptotic diagnostics have separate precision and distribution requirements. |
 
 ## Input units
@@ -74,7 +74,7 @@ A declared offset rectangle can be an outer approximation. In that case the uppe
 
 ## Power comparisons and release checks
 
-The historical detection radius involves both the score moment and the upper endpoint. With $p\in(1,2]$, $\|Z\|_p\le\sigma$, $L=\log(3/(\alpha\beta))$ and both split proportions bounded below as in Theorem II, the scale is
+The historical detection radius involves both the score moment and the upper endpoint. With $p\in(1,2]$, $\|Z\|_p\le\sigma$, $L=\log(3/(\alpha\beta))$ and both split proportions bounded below as in Theorem 2, the scale is
 
 $$
 \max\left\{\sigma(L/n)^{(p-1)/p},\frac{UL}{cn}\right\}.

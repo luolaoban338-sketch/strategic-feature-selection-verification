@@ -1,4 +1,4 @@
-"""Independent finite-law and finite-sample checks for Proposition I."""
+"""Independent finite-law and finite-sample checks for Proposition 1."""
 
 from fractions import Fraction as F
 from itertools import combinations, product

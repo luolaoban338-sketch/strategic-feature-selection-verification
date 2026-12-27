@@ -54,7 +54,7 @@ The outer integrator sees the law. It initializes a fresh policy on every path, 
 
 ### Composite raw rule over costs
 
-[CompositeRaw](src/strategic_rc/composite.py) implements the construction on companion pages CCLXXVIII–CCLXXIX. The historical holding uses level $\alpha\theta_A$. A second holding uses $c/(U\sqrt n)$. The remaining holding funds a dyadic grid of raw fractions with residual mass in cash. The capital-weighted stake is legal and its wealth is the sum of funded holdings. Only the aggregate threshold triggers approval. The default grid depth increases with the deadline. Fixing depth by hand removes that premise of the general expected-time argument. The asymptotic conclusions in the paper concern real arithmetic.
+[CompositeRaw](src/strategic_rc/composite.py) implements the construction on companion pages 278–279. The historical holding uses level $\alpha\theta_A$. A second holding uses $c/(U\sqrt n)$. The remaining holding funds a dyadic grid of raw fractions with residual mass in cash. The capital-weighted stake is legal and its wealth is the sum of funded holdings. Only the aggregate threshold triggers approval. The default grid depth increases with the deadline. Fixing depth by hand removes that premise of the general expected-time argument. The asymptotic conclusions in the paper concern real arithmetic.
 
 [CoverAccount](src/strategic_rc/cover.py) accepts one score interval per persistent cell on every paid row. The modes are `historical`, `matched_raw` and `composite`. `verify_cover` computes the intervals from a PSD segment or offset rectangle. In an external cover, cell identities must remain fixed across rows. Each actual cost must be covered throughout. Extra cells can delay approval. A cost may cross at a different time from its neighbors. A collection of sampled costs alone cannot certify the continuum.
 
@@ -89,7 +89,7 @@ Here a uniform law has a rational CDF at each cut. The zero stake is an interfac
 
 Each cell represents a disjoint subpopulation whose scores lie between its endpoints. Subpopulations may have overlapping score ranges. Certified lower masses suffice. The CDF helper leaves the mass at and below the first cut unassigned. Empirical frequencies alone do not supply certified population masses.
 
-Let $q$ be the total assigned mass and write $u$ for unity. For iid observations the path probability left unassigned is $u-q^n$. The program adds its full possible contribution to the upper power bound and brackets the paid duration between the first eligible draw and the deadline. For the known-law power optimum the paid pilot supplies independent randomization. Only the active block needs conditioning, so the retained mass is $q^{n-m}$ with waiting and $q^n$ under immediate betting. The conditional Bellman value is monotone in the ordered scores by backward induction. Applying it to both endpoint laws brackets the retained value. A historical rule needs its full observed pilot. Its interval recursion uses both extrema of the absolute past scores, then bounds each product of stake and score before updating wealth.
+Let $q$ be the total assigned mass. For iid observations the path probability left unassigned is $1-q^n$. The program adds its full possible contribution to the upper power bound and brackets the paid duration between the first eligible draw and the deadline. For the known-law power optimum the paid pilot supplies independent randomization. Only the active block needs conditioning, so the retained mass is $q^{n-m}$ with waiting and $q^n$ under immediate betting. The conditional Bellman value is monotone in the ordered scores by backward induction. Applying it to both endpoint laws brackets the retained value. A historical rule needs its full observed pilot. Its interval recursion uses both extrema of the absolute past scores, then bounds each product of stake and score before updating wealth.
 
 ## Lean verification
 
@@ -118,7 +118,7 @@ The formalization concerns the listed mathematical statements. Python execution,
 
 ## Limits of a universal answer
 
-* The four-point construction on page XXXV allows the support and disclosed tilted second moment to depend on the deadline. Even with both disclosed, compatible unknown laws can have unbounded worst-case extra loss at a fixed sufficiently large deadline and any finite pilot. The policy implementations keep the information regimes distinct.
+* The four-point construction on page 35 allows the support and disclosed tilted second moment to depend on the deadline. Even with both disclosed, compatible unknown laws can have unbounded worst-case extra loss at a fixed sufficiently large deadline and any finite pilot. The policy implementations keep the information regimes distinct.
 * Alternating winners can preclude eventual strict ordering. An oscillating cost image can preclude a limiting logarithmic coefficient. A finite-deadline calculation still has meaning in both cases.
 * Without a distribution description, certified mass bounds or cost geometry, the population quantities are unidentified. Threshold ties can keep a valid outer approximation inconclusive. Increasing the work limit does not remove either obstacle.
 

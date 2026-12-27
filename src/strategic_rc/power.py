@@ -130,7 +130,7 @@ class DetectionBounds:
 
 
 def detection_bounds(*, n, m, alpha, beta, U, c, p, sigma, s=1, rho=None):
-    """Evaluate Theorem II, its adjustable inverse-power bound and comparison.
+    """Evaluate Theorem 2, its adjustable inverse-power bound and comparison.
 
     The pilot costs m of n observations. By default rho is the smaller block
     proportion. beta is the full local miss target, split equally three ways.

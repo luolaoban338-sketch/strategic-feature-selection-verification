@@ -2,7 +2,7 @@
 
 [Proposition 1](#proposition-1) · [Theorem 1](#theorem-1) · [Theorem 2](#theorem-2) · [Replay the proofs](#replay-the-proofs) · [Repository home](../README.md)
 
-Each theorem link opens its statement. Check the local `variable` declarations above it for shared assumptions. The proof follows `:= by` or `:=`. The [declaration index](Lean_results.tsv) lists the module, source line, full Lean name and axioms for each of the 246 audited theorems and lemmas. The page references below follow *Certifying risk in strategic regression*. The [manuscript hashes](foundation/Lean_run.json) identify the corresponding English files.
+Each theorem link opens its statement. Check the local `variable` declarations above it for shared assumptions. The proof follows `:= by` or `:=`. The [declaration index](Lean_results.tsv) lists the module, source line, full Lean name and axioms for each of the 246 audited theorems and lemmas. The page references below follow *Certifying risk in strategic regression*. Page references use Arabic numerals. The [foundation record](foundation/Lean_run.json) retains the hashes of the original audit copies. The revised manuscripts keep the same page boundaries. The [current replay](Lean_run.json) checks the Lean sources independently of the manuscripts.
 
 ## Proposition 1
 

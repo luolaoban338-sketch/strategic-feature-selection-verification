@@ -31,7 +31,7 @@
     "Inverse.lean": "a9be2954b559277ce97be7efaeee9d774682457a743b6a6a75414762ced41ba6",
     "Endpoints.lean": "02b0f94657f8945861620c16d03d4d6b4beba5f48e127e1b3ca07e6e7bd11d65",
     "Mixture.lean": "f0ee146b7ea86321da408fd0f5ebf606978064db4e96a4c68c2379c6f927ea0f",
-    "Extensions.lean": "374c26c2293136c1de0818840fdbd30cdd5360b4a07964eb43ef74a070c91d28",
+    "Extensions.lean": "8259a5c4ecc12dd6b518e0c0bfb9be0cbc653306e0d8b04c9b284ad64b333257",
     "Safety.lean": "6af5fabd5577dc546c6735e5f507c3faba35d000f5b94d1186f5626310a3411d",
     "Bridge.lean": "2ee19b6357ec85b7bd423a96ebcec8ee3c3623a611d4a9de14c8f6003baadcf4"
   },
@@ -44,5 +44,13 @@
   "replay_sha256": "6836a2ae9a358860229132fd2758f8ac200c9d731275105d6c7b0c53518c1489",
   "lean_executable_sha256": "20bc808248e38cf072f84f4eb389f8f98e5925d703bcbfa400d9dd44f310c4db",
   "audit_sha256": "be9e1dbefe01d4aff4c67aef44abcf1b70cf049aac47a573f30fb4528ba866a7",
-  "declarations_sha256": "ea7987c4eed7b88c942b84b141a98c92b0b70a7dbcca4e097d032c2ce828483c"
+  "declarations_sha256": "ea7987c4eed7b88c942b84b141a98c92b0b70a7dbcca4e097d032c2ce828483c",
+  "provenance": {
+    "scope": "This file preserves the nine-module audit and its original manuscript, replay, declaration and axiom hashes. The current source list reflects a comment-only change to page references in Extensions.lean. See ../Lean_run.json for the current 17-module replay.",
+    "original_commit": "d0476bcbc80f1c8d05b24c4cfeb371c310850bec",
+    "original_report_sha256": "67557cdce3614252123f33dca9eb9a62014b864ab7e0082d1b1b3f24f183193e",
+    "original_source_sha256": {
+      "Extensions.lean": "374c26c2293136c1de0818840fdbd30cdd5360b4a07964eb43ef74a070c91d28"
+    }
+  }
 }

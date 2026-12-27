@@ -1,4 +1,4 @@
-"""Exact finite-budget benchmark for the known-law problem on page XXXVII.
+"""Exact finite-budget benchmark for the known-law problem on page 37.
 
 Scores are iid with a supplied finite rational law. The Bellman recursion
 maximizes first-passage probability over the full closed interval [0,c/U].

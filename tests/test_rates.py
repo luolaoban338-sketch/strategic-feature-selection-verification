@@ -99,7 +99,7 @@ def test_raw_zero_drift_and_tiny_bet():
 
 
 def _binary_integral(r):
-    # Independent p. CCXIX formulation. Integrate the log MGF directly in
+    # Independent p. 219 formulation. Integrate the log MGF directly in
     # ordinary time, with no energy reparametrization, entropies or dual cells.
     x, w = np.polynomial.legendre.leggauss(100)
     y = 1 / np.sqrt(r + (x + 1) / 2)

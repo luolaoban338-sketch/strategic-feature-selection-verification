@@ -18,7 +18,7 @@ namespace StrategicRisk.Extensions
 
 
 
-/- Proof volume CXCIII--CXCV. Measure time including the current draw.
+/- Proof volume, pp. 193-195. Measure time including the current draw.
 A wing has exponent k, with lengths M, 2M, ... before the middle. -/
 def dyad (M k : ℕ) := M * 2^k
 
@@ -138,7 +138,7 @@ theorem sharp_real (C : ℝ) (hC : C < 8) (K : ℕ) :
   nlinarith
 
 
-/-- CLXXIII. Bounds are simultaneous in the law and the two edges.
+/-- Proof volume, p. 173. Bounds are simultaneous in the law and the two edges.
 F and G include the normalization by s times the edge width times the square root
 of the remaining time. The signed term R need not be nonnegative. -/
 theorem uniform_absorption {ι : Type*} {F G R : ℕ → ι → ℝ} {δ : ℝ}
@@ -161,7 +161,7 @@ theorem edge_margins (v : ℝ) (hv : 1 ≤ v) (hv' : v ≤ 2) :
     linarith
   · norm_num
 
-/-- CCLXXIII. Only a zero singleton certifies equality from the interval alone. -/
+/-- Proof volume, p. 273. Only a zero singleton certifies equality from the interval alone. -/
 theorem zero_enclosure {x δ : ℝ} (hd : 0 ≤ δ) :
     (∀ y : ℝ, |x-y| ≤ δ → y = 0) ↔ (x = 0 ∧ δ = 0) := by
   constructor
@@ -210,7 +210,7 @@ theorem copy_path (L Z W V : ℕ → ℝ)
 
 variable {Ω : Type*} [MeasurableSpace Ω]
 
-/-- XCI. No gain clip on any eligible step. -/
+/-- Proof volume, p. 91. No gain clip on any eligible step. -/
 def noClip (L Z : ℕ → Ω → ℝ) (k : ℕ) : Set Ω :=
   {w | ∀ j < k, -(L j w * Z j w) ≤ 1}
 
@@ -286,8 +286,8 @@ theorem strict_rate {k p : ℕ → ℝ} {a H I : ℝ}
 
 
 
-/-- The finite-square-exponential-moment branch of XCI, starting from the
-probabilistic estimates on LXIV--LXV. Q may depend on n. The time scale
+/-- The finite-square-exponential-moment branch on p. 91 of the proof volume, starting from the
+probabilistic estimates on pp. 64-65. Q may depend on n. The time scale
 can be sqrt(k), and the stake may depend on the full observed history. -/
 theorem matched_raw_rate
     (P Q : ℕ → Measure Ω) [∀ n, IsProbabilityMeasure (P n)]

@@ -23,7 +23,7 @@ from .sequential import Account, Past
 
 
 def block_lengths(N, start=1):
-    """Mirror dyadic wings around a central block (pp. CIII and CXCIV)."""
+    """Mirror dyadic wings around a central block (pp. 103 and 194)."""
     if type(N) is not int or type(start) is not int or not 1 <= start <= N:
         raise ValueError("require positive integer start <= N")
     wing = []
@@ -196,9 +196,9 @@ def pilot_tilt(scores, U, *, dps=50):
 
 
 def _shape(ctx, z, j, *, full=False):
-    # p. LXXXVI. delta=1/1024, degree*delta>1/2 and varrho=31/32.
+    # p. 86. delta=1/1024, degree*delta>1/2 and varrho=31/32.
     # The missing area under f/varrho on the positive half-axis is
-    # <= 1+1/(2*(2*degree-1)), so M=32 suffices on p. CIV.
+    # <= 1+1/(2*(2*degree-1)), so M=32 suffices on p. 104.
     degree = 513
     length = ctx.root(j, 1024)
     ratio = z / length
@@ -310,7 +310,7 @@ def _ceil_three_quarters(N):
 
 
 class _Edge:
-    """Edge continuations, pp. LXXXV and CXIV–CXVIII."""
+    """Edge continuations, pp. 85 and 114–118."""
 
     def __init__(self, ctx, j, z, p, c, raw, beta, *, exit_legal=None):
         self.exit_legal = exit_legal
@@ -415,7 +415,7 @@ def _grid_average(ctx, low, high, L, log_weight, correction):
 
 
 def _integral_average(ctx, low, high, log_weight, slope, correction):
-    """Quadrature around the mode of a concave log density, p. CCVII."""
+    """Quadrature around the mode of a concave log density, p. 207."""
     if slope(low) <= 0:
         peak = low
     elif slope(high) >= 0:
@@ -628,7 +628,7 @@ class _Feedback:
         self.bonus = ctx.zero
         self.constant = self.c / ctx.sqrt(N)
         self.virtual = self.main = self.total = self.alpha
-        # Small-budget conventions on pp. CXXXIV and CXCIII.
+        # Small-budget conventions on pp. 134 and 193.
         uses_reserve = self.beta is not None and self.xi is None
         if ((self.beta is None and self.pilot > 0) or uses_reserve) and (
             N // 4 == 0 or self.design.alpha**2 * N <= 1
@@ -695,8 +695,8 @@ class _Feedback:
             _guard_comparison(self.ctx, fraction, self.c)
             if 0 <= fraction <= self.c:
                 return fraction
-        # An infeasible action halts the unknown-law block rule (p. CIV).
-        # With supplied inputs only the present action is idle (p. CXLII).
+        # An infeasible action halts the unknown-law block rule (p. 104).
+        # With supplied inputs only the present action is idle (p. 142).
         return self._halt() if self.beta is None else self.ctx.zero
 
     def _action(self):
@@ -944,7 +944,7 @@ def adaptive_account(
 
     The deadline counts the pilot. Its draws are paid, with zero stakes.
     The historical design.m never inserts a second waiting period.
-    v_star is E_Q[Z^2] under the centered tilt, xi is defined on p. CXLII.
+    v_star is E_Q[Z^2] under the centered tilt, xi is defined on p. 142.
     Python float parameters are retained as their exact binary64 ratios.
     Use feedback_inputs for a provenance-labelled lock from dynamic_terms.
     With no disclosed inputs, the mirrored block rule starts immediately.

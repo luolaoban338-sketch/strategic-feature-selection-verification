@@ -1,4 +1,4 @@
-"""Proposition I. Exact diagnostics for the effect of a location substitution.
+"""Proposition 1. Exact diagnostics for the effect of a location substitution.
 
 The population calculation uses externally specified conditional moments or
 finite laws. The sample calculation reconstructs the grouped statistic. Neither
@@ -129,7 +129,7 @@ class BiasReport:
 
 
 def location_bias(cells, epsilon) -> BiasReport:
-    """Evaluate the Proposition I sign criterion with population weights.
+    """Evaluate the Proposition 1 sign criterion with population weights.
 
     Probability limits require consistency and a vanishing margin as in the
     manuscript. A zero limit leaves the limiting decision undetermined.
