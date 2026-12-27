@@ -10,3 +10,13 @@ local-archive/
 outputs/sfs_fig34_20261218/data/
 outputs/sfs_fig34_20261218/notebooks/outputs/
 .DS_Store
+
+# Python packaging, local checks and Lean build products
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+.lake/
+*.olean
+*.ilean

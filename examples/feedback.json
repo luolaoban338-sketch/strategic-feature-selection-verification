@@ -1,0 +1,6 @@
+{
+  "mode": "feedback",
+  "design": {"n": 16, "m": 3, "alpha": 0.5, "beta": 0.2, "c": 0.9},
+  "U": 1,
+  "settings": {"pilot": 0}
+}

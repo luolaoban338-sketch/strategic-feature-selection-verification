@@ -1,0 +1,48 @@
+{
+  "status": "PASS",
+  "lean": "Lean (version 4.24.0, x86_64-w64-windows-gnu, commit 797c613eb9b6d4ec95db23e3e00af9ac6657f24b, Release)",
+  "mathlib_commit": "f897ebcf72cd16f89ab4577d0c826cd14afaafc7",
+  "theorems_and_lemmas": 151,
+  "by_file": {
+    "Risk.lean": 13,
+    "Fresh.lean": 3,
+    "Detection.lean": 43,
+    "Inverse.lean": 32,
+    "Endpoints.lean": 21,
+    "Mixture.lean": 14,
+    "Extensions.lean": 18,
+    "Safety.lean": 3,
+    "Bridge.lean": 4
+  },
+  "axioms_found": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "lean_options": [
+    "--trust=0",
+    "-j2",
+    "-DwarningAsError=true"
+  ],
+  "lean_sources_sha256": {
+    "Risk.lean": "aa53717781325974ee98e64a6c8956c0a40937aaf439c2e08ba0a64f35121fd6",
+    "Fresh.lean": "a0d58d4ea118e0a8fdff35bb896c17904867d577fcc6a0a0a3949f9a4130083c",
+    "Detection.lean": "de252064bbfc22216d8ed392291b2c39c833ee3d6b8de34e2fa23e66dd9cec7a",
+    "Inverse.lean": "a9be2954b559277ce97be7efaeee9d774682457a743b6a6a75414762ced41ba6",
+    "Endpoints.lean": "02b0f94657f8945861620c16d03d4d6b4beba5f48e127e1b3ca07e6e7bd11d65",
+    "Mixture.lean": "f0ee146b7ea86321da408fd0f5ebf606978064db4e96a4c68c2379c6f927ea0f",
+    "Extensions.lean": "374c26c2293136c1de0818840fdbd30cdd5360b4a07964eb43ef74a070c91d28",
+    "Safety.lean": "6af5fabd5577dc546c6735e5f507c3faba35d000f5b94d1186f5626310a3411d",
+    "Bridge.lean": "2ee19b6357ec85b7bd423a96ebcec8ee3c3623a611d4a9de14c8f6003baadcf4"
+  },
+  "manuscript_sha256": {
+    "Strategic_Risk_Certification_EN.tex": "47716a3c13d59ded32326acc21ad104c02888aada922a259246a5687da4a040b",
+    "Strategic_Risk_Certification_EN.pdf": "581e2b1b109a7c62ea975ff77f7b855673d833c909cb48a0e281973ff8e9a519",
+    "Strategic_Risk_Proofs_EN.tex": "3bd06622449b0770b4660c04b0669a4236b5e4515653d225de8e7d8dd626776d",
+    "Strategic_Risk_Proofs_EN.pdf": "bf45c6a85e9a6063519172cc2dc6303f8aed3b2f866c5e8533be4e21a369f184"
+  },
+  "replay_sha256": "6836a2ae9a358860229132fd2758f8ac200c9d731275105d6c7b0c53518c1489",
+  "lean_executable_sha256": "20bc808248e38cf072f84f4eb389f8f98e5925d703bcbfa400d9dd44f310c4db",
+  "audit_sha256": "be9e1dbefe01d4aff4c67aef44abcf1b70cf049aac47a573f30fb4528ba866a7",
+  "declarations_sha256": "ea7987c4eed7b88c942b84b141a98c92b0b70a7dbcca4e097d032c2ce828483c"
+}

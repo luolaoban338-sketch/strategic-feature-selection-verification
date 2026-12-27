@@ -1,6 +1,6 @@
 # Study index
 
-[English overview](README.md) · [中文概览](README.zh-CN.md) · [Report library](reports/) · [Attribution](NOTICE.md)
+[Current package](README.md) · [Historical overview](LEGACY.md) · [中文概览](README.zh-CN.md) · [Report library](reports/) · [Attribution](NOTICE.md)
 
 Dates refer to the study records. The folder names preserve links between notebooks and result tables. Open the HTML files from a downloaded copy.
 
@@ -35,10 +35,10 @@ The check in [verify.py](verify.py) runs these seven notebooks on the published 
 
 ## Inspect the numerical code
 
-The optional [requirements](requirements.txt) record the numerical package versions used for the public checks on Python 3.14. The upstream Figure 3 and 4 notebooks use the environment from the [upstream project](NOTICE.md).
+The optional [requirements](requirements-legacy.txt) record the numerical package versions used for the public checks on Python 3.14. The upstream Figure 3 and 4 notebooks use the environment from the [upstream project](NOTICE.md).
 
 ```bash
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-legacy.txt
 python -B src/strategic_risk.py
 python -B outputs/sfs_frame_20261221/test_frame.py
 python -B outputs/sfs_frame_20261221/test_partial.py

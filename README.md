@@ -1,45 +1,53 @@
-# Strategic feature selection and verification
+# Strategic risk control under uncertain manipulation costs
 
-[中文说明](README.zh-CN.md) · [Study index](STUDIES.md) · [Latest report](outputs/sfs_b13_20261225/SFS_Budget_20261225.pdf) · [Recompute the comparison](outputs/b13_notebook_20261225/Figure4_budget.ipynb)
+[Quick start](#quick-start) · [Reference test](THEORY.md) · [Algorithms](ALGORITHMS.md) · [Lean declarations](lean/Lean_results.tsv) · [Earlier studies](LEGACY.md)
 
-How much predictive performance can a model gain when people may change their reported features? This repository follows a series of simulations from reproducing Figures 3 and 4 of [Strategic Feature Selection](https://arxiv.org/abs/2606.18867v2) through joint sample and feature selection to independent verification of proposed model changes.
+When deployment changes how people report their features, a model can look better on validation data and still increase risk. This package separates **choosing a model** from **certifying its risk on fresh observations**. It supports continuous features and lets the same unknown manipulation cost affect both the proposed model and its baseline.
 
-## Should a pilot use some of the 3,840 verification labels?
+## What an approval means
 
-The main comparison uses the same label pool for every strategy. Direct A90 uses training information to choose a verification rule and spends all 3,840 labels on verification. A pilot first looks for the direction of outliers, then applies a rule to the remaining labels. Pilot labels are never reused.
+Fix the candidate, baseline, tolerance, cost family and sampling protocol before verification. At each cost $G$, the paired score is
 
-**Direct A90 retained the most predictive gain among the four primary strategies.** With a 960-label pilot, the change in false approvals was uncertain. Both larger pilots raised the estimated false-approval rate, with adjusted intervals above zero. These results concern this design and an equal mixture of symmetric, positive and negative outliers during verification.
+$$
+Z_G = (X^\top b + b^\top G b - Y)^2
+       - (1+\epsilon)(X^\top b_0 + b_0^\top G b_0 - Y)^2.
+$$
 
-| Strategy | Pilot | Verification | False approvals per 10,000 ↓ | Mean W ↓ | Gain over A × 10,000 ↑ |
-|:--|--:|--:|--:|--:|--:|
-| **Direct A90** | 0 | 3,840 | **1.186** | **0.218108** | **27.60** |
-| S960 | 960 | 2,880 | 1.297 | 0.218171 | 26.97 |
-| S1536 | 1,536 | 2,304 | 1.643 | 0.218233 | 26.35 |
-| S2178 | 2,178 | 1,662 | 1.879 | 0.218331 | 25.38 |
-| Direct D80, secondary comparator | 0 | 3,840 | 1.736 | 0.218165 | 27.03 |
+A negative mean favors the candidate. The default rule uses past scores to choose each stake before the next pair is observed. The lower-clipped account must cross its threshold at **every** declared cost. Costs can cross at different times. Monitoring ends at certified approval or the paid deadline.
 
-A is the reference model. W is the maximum population mean squared error across nominal conditions and two single-group shocks. A decision counts as a false approval if **any** approved proposal exceeds the reference nominal risk by more than 1%, even if a later proposal replaces it. All decision opportunities enter the denominator.
+Error control requires a valid upper bound on the score, the stated conditional sampling assumptions and a predeclared family procedure for multiple candidates. A guarantee over the declared costs transfers to the actual cost only if the family covers it. See [assumptions and arithmetic](THEORY.md) before interpreting a decision.
 
-![Paired changes for the three pilots relative to full-budget A90. Positive values favor a pilot.](outputs/sfs_b13_20261225/figure/paired.png)
+## Quick start
 
-The unit of inference is one of 4,096 independent blocks. Each block contains 256 conditional decisions. The 960-label change was +0.111 false approvals per 10,000, with an approximate simultaneous 95% interval of [−0.142, +0.365] across 36 contrasts. The plot reverses that risk sign to show approvals avoided. The study **did not establish** that absolute risk stays below 2.5 per 10,000. Switching the comparator to D80 changes the trade-off.
-
-[Primary contrasts](outputs/sfs_b13_20261225/tables/primary.csv) · [D80 comparison](outputs/sfs_b13_20261225/tables/d80.csv) · [Upper bounds](outputs/sfs_b13_20261225/tables/limits.csv) · [Post hoc direction analysis](outputs/sfs_b13_direction_20261225/README.md)
-
-## Check the results locally
-
-Run this from the repository root with Python 3.10 or newer, with assertions enabled. The check uses the standard library and needs no network connection.
+Use Python 3.10 or later in a fresh environment. From the repository root run
 
 ```bash
-python -B -X utf8 verify.py
+python -m pip install ".[test]"
+python -B scripts/verify.py
+python -B -m strategic_rc examples/segment.json examples/pairs.jsonl
 ```
 
-The script checks [file hashes](SHA256SUMS), reconstructs four allocations, executes the code cells of seven analysis notebooks and checks three supplementary calculations. It uses the included tables. No model fitting, Jupyter server or raw input archive is required. The two annotated replication notebooks are separate.
+The example locks a cost segment and reads ordered feature–response pairs. Its two cells cross at different times. The first joint approval is at the fourth pair with upper p-value `"1/2"`. The inputs are a hand calculation for checking the implementation.
 
-For an interactive view, download the repository and open [the Chinese budget explorer](outputs/sfs_b13_20261225/index.html) locally. GitHub shows the HTML source. The [study index](STUDIES.md) also explains how to inspect the simulation code and check the upstream inputs.
+The verification script runs the deterministic Python suite, checks the saved Lean evidence and regenerates price certificates from the solver. It needs no unpublished manuscript or research data. For a fresh kernel run with Lean 4.24.0 and the recorded Mathlib revision, follow the [offline replay instructions](ALGORITHMS.md#lean-verification).
 
-## Scope and provenance
+## Code map
 
-This is a standalone research snapshot covering **18–25 December 2026**. It contains selected source code, protocols, tables, figures, notebooks and reports. It excludes original subject-level inputs, binary run archives and local execution infrastructure. The public checks reproduce the tabulated comparisons. They do not regenerate the historical training runs. Some reports describe files from the original research bundles. See the index for the corresponding public files.
+| Task | Source and guide |
+|---|---|
+| Evaluate strategic loss and worst-case risk on a cost segment | [risk.py](src/strategic_rc/risk.py) · [exact.py](src/strategic_rc/exact.py) |
+| Search subsets by ridge regression and lock the selected proposal | [search.py](src/strategic_rc/search.py) · [selection.py](src/strategic_rc/selection.py) |
+| Check when a robust location statistic reverses a mean-risk decision | [bias.py](src/strategic_rc/bias.py) |
+| Run the historical e-process and stop at certified passage | [history.py](src/strategic_rc/history.py) · [sequential.py](src/strategic_rc/sequential.py) |
+| Apply candidate and cost-family procedures | [multiple_test.py](src/strategic_rc/multiple_test.py) · [family.py](src/strategic_rc/family.py) · [cover.py](src/strategic_rc/cover.py) |
+| Plan sample sizes and compare finite-budget power | [power.py](src/strategic_rc/power.py) · [finite laws](src/strategic_rc/finite_law.py) · [mass bounds](src/strategic_rc/law_bounds.py) |
+| Compare raw stakes, feedback and joint stopping policies | [constant stakes](STATIC.md) · [partial information](ADAPTATION.md) · [joint optimization](JOINT_ORACLE.md) · [rates](RATES.md) |
+| Inspect reproducible checks | [tests](tests/) · [Lean sources](lean/) · [input examples](examples/) |
 
-The starting point is [Jivat Neet Kaur’s upstream repository at 9ca0c91](https://github.com/jivatneet/strategic-feature-selection/tree/9ca0c91dd2d3757b1522a6b5be0feecc37aee406). The annotated notebooks retain upstream code under the [original MIT license](outputs/sfs_fig34_20261218/LICENSE). The extensions, verification studies and interpretations here are separate research work. See [attribution and data notes](NOTICE.md).
+The earlier [portfolio](src/strategic_rc/evalues.py) and [baseline helpers](src/strategic_rc/baselines.py) are available for comparison. The primary command uses the historical rule. Immediate raw betting is allowed in the comparison tools. With identical stakes, raw wealth dominates clipped wealth on every path. The package makes no general claim that clipping increases power.
+
+## Scope of this release
+
+This release covers the core algorithms, deterministic checks and formal statements in the [declaration index](lean/Lean_results.tsv). The Lean audit covers the listed mathematics. Numerical routines and Python execution have separate tests. New empirical benchmarks, data downloaders and performance figures remain outside this release.
+
+The [historical overview](LEGACY.md), [study index](STUDIES.md) and [attribution notes](NOTICE.md) preserve the earlier simulation work. The original root-level `verify.py` replays those published tables. Use `scripts/verify.py` for the current package.

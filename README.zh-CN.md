@@ -1,6 +1,8 @@
-# 战略特征选择与独立核验
+# 早期研究记录 · 战略特征选择与独立核验
 
-[English](README.md) · [分阶段成果目录](STUDIES.md) · [最新中文解读](outputs/sfs_b13_20261225/READ_ME.md) · [英文报告](outputs/sfs_b13_20261225/SFS_Budget_20261225.pdf)
+目前的[模块化代码与运行说明](README.md)和[算法核查说明](ALGORITHMS.md)已独立发布。下文只记录早期模拟研究。
+
+[English](LEGACY.md) · [分阶段成果目录](STUDIES.md) · [最新中文解读](outputs/sfs_b13_20261225/READ_ME.md) · [英文报告](outputs/sfs_b13_20261225/SFS_Budget_20261225.pdf)
 
 本仓库收录 2026 年 12 月 18 日至 25 日的研究成果。研究从复现《Strategic Feature Selection》的图 3 和图 4 出发，依次讨论操纵成本估计有偏差时如何选特征，能否联合选择训练样本与特征，以及如何用有限的独立标签核验新模型。
 

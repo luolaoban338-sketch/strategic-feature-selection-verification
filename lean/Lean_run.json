@@ -1,0 +1,58 @@
+{
+  "status": "PASS",
+  "lean": "Lean (version 4.24.0, x86_64-w64-windows-gnu, commit 797c613eb9b6d4ec95db23e3e00af9ac6657f24b, Release)",
+  "mathlib_commit": "f897ebcf72cd16f89ab4577d0c826cd14afaafc7",
+  "theorems_and_lemmas": 217,
+  "by_file": {
+    "Risk.lean": 13,
+    "Fresh.lean": 3,
+    "Detection.lean": 43,
+    "Inverse.lean": 32,
+    "Endpoints.lean": 21,
+    "Mixture.lean": 14,
+    "Extensions.lean": 18,
+    "Safety.lean": 3,
+    "Bridge.lean": 4,
+    "Price.lean": 13,
+    "Execution.lean": 10,
+    "Bellman.lean": 8,
+    "Cases.lean": 16,
+    "Adaptation.lean": 11,
+    "Feedback.lean": 3,
+    "Cover.lean": 5
+  },
+  "axioms_found": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "lean_options": [
+    "--trust=0",
+    "-j2",
+    "-DwarningAsError=true"
+  ],
+  "lean_sources_sha256": {
+    "Risk.lean": "aa53717781325974ee98e64a6c8956c0a40937aaf439c2e08ba0a64f35121fd6",
+    "Fresh.lean": "a0d58d4ea118e0a8fdff35bb896c17904867d577fcc6a0a0a3949f9a4130083c",
+    "Detection.lean": "de252064bbfc22216d8ed392291b2c39c833ee3d6b8de34e2fa23e66dd9cec7a",
+    "Inverse.lean": "a9be2954b559277ce97be7efaeee9d774682457a743b6a6a75414762ced41ba6",
+    "Endpoints.lean": "02b0f94657f8945861620c16d03d4d6b4beba5f48e127e1b3ca07e6e7bd11d65",
+    "Mixture.lean": "f0ee146b7ea86321da408fd0f5ebf606978064db4e96a4c68c2379c6f927ea0f",
+    "Extensions.lean": "374c26c2293136c1de0818840fdbd30cdd5360b4a07964eb43ef74a070c91d28",
+    "Safety.lean": "6af5fabd5577dc546c6735e5f507c3faba35d000f5b94d1186f5626310a3411d",
+    "Bridge.lean": "2ee19b6357ec85b7bd423a96ebcec8ee3c3623a611d4a9de14c8f6003baadcf4",
+    "Price.lean": "6e3e0fbdb122300e16d2748aa19e981dd35fcc3dbaf19b5570942f1c4c06934d",
+    "Execution.lean": "7658036e428a6ebdd9ea8502bca9527fe60db9fc4d38d87086a9ffa39c9dd82b",
+    "Bellman.lean": "9c0bcbebb9d33774db69e2c0dcc5bb627bf492292cf033d5fcf03807b95482b3",
+    "Cases.lean": "efbb5b527b9926a71691599d48a098371b9f8db447a45422b4238286c276001e",
+    "Adaptation.lean": "9c7127edf4e82ef26028c800a43045a99ead7b8a88c406f126f1769c7b69050c",
+    "Feedback.lean": "507b6542b40d7c62a11705ed51eee8b98e9f6a9c4bf8b9e3257cbd948d762567",
+    "Cover.lean": "2330a668559a15d8bae40a4af80b7fa05e7db05bbec4642b26b934db02ac889f"
+  },
+  "rejection_examples": 32,
+  "rejection_file_sha256": "0e1c382072d6a822b56c5a7e5f3e7fc844f6c26267ee228ca688d7865aecf98a",
+  "replay_sha256": "9ae787b3903c969928a02a86930adacf287fbd05a1ca5c1cac8721db4a13ef4f",
+  "lean_executable_sha256": "20bc808248e38cf072f84f4eb389f8f98e5925d703bcbfa400d9dd44f310c4db",
+  "audit_sha256": "b0c827909869e5c0d736b09940be952e67248d1d2f01c9352cf2dbbee1be465d",
+  "declarations_sha256": "c12b8b34e46af3a65196ed78e891c9d681303184d9925000a930f30d171ed6e3"
+}

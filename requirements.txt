@@ -1,4 +1,3 @@
-# Optional numerical routines. The result checks in verify.py use the standard library.
-numpy==2.4.6
-scipy==1.18.0
-numba==0.65.1
+# Current reference implementation and deterministic checks
+-r requirements-advanced.txt
+# For the earlier simulation snapshot, see requirements-legacy.txt.
