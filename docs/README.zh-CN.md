@@ -33,6 +33,6 @@ python -B -X utf8 scripts/paper_report.py --run ../saved-run --out ../paper-repo
 
 如需对照本地 21 页稿，安装 PyMuPDF 后在同一命令中加 `--pdf ../private/main.pdf`。加 `--source ../private` 可同时核对本地引文和编译日志。详见[分步命令](../STAGE_TWO.md#paper-exhibits-from-saved-records)。
 
-Stage II.1 在训练集上确定公开数据的裁剪区间，信用数据以次月未违约为正类。每次枚举 255 个非空子集和 7 个岭惩罚值，按核验预算排序。主实验的赌注上限统一为 0.95。Credit 与 ACS 使用相同留出集比较 2,000 和 4,000 个核验标签。`fair.csv` 另存固定候选下的 0.50 和 0.95 对照。复现时请使用本版代码生成的新记录和配套的 [核查脚本](../scripts/check_paper.py)。
+Stage II.1 在训练集上确定公开数据的裁剪区间，信用数据以次月未违约为正类。每次枚举 255 个非空子集和 7 个岭惩罚值，按核验预算排序。主实验的赌注上限统一为 0.95。Credit 与 ACS 使用相同留出集比较 2,000 和 4,000 个核验标签。`fair.csv` 另存固定候选下的 0.50 和 0.95 对照。本版论文请用 `paper_report.py` 从保存的运行记录生成新报告。该命令在原始配对核验之后处理重尾绝对风险、联合错误数和暴露队列数，并核对同一提案上的 Endpoint、Static 与 ONS。冻结的基础汇总脚本与笔记本保留旧口径。完整核查还要用 `--paths` 指向此前保存的分歧路径，详见[复现说明](../STAGE_TWO.md)。
 
 [技术文档](README.md) · [数据来源](../NOTICE.md) · [历史研究归档](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/blob/e7d2888b46f5684776fc642468926ebed44ee55f/STUDIES.md)

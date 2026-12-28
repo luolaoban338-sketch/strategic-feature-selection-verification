@@ -31,7 +31,7 @@ This checks file hashes and saved Lean evidence, regenerates arithmetic examples
 
 The Stage II.1 benchmark searches all 255 nonempty subsets of eight screened features. It ranks the fitted models for the verification budget and uses a common betting cap of 0.95. The [protocol](STAGE_TWO.md) describes the paired 2,000- and 4,000-label comparisons on credit and income, the cap sensitivity analysis and the training-only feature bounds.
 
-- **With saved records**, [paper_report.py](scripts/paper_report.py) rebuilds the [four vector figures](scripts/plot_figures.py) and [paired tables](scripts/paired_tables.py). An optional [local check](scripts/check_paper.py) compares them with a supplied PDF.
+- **With saved records**, [paper_report.py](scripts/paper_report.py) rebuilds the [four vector figures](scripts/plot_figures.py) and [paired tables](scripts/paired_tables.py). It reports [error denominators and heavy-tail summaries](scripts/paper_statistics.py) and [matched Endpoint, Static and selector diagnostics](scripts/paper_diagnostics.py). An optional [local check](scripts/check_paper.py) compares them with a supplied PDF.
 - **For a new study**, see the [benchmark protocol](STAGE_TWO.md#run-all-four-benchmarks). The original split files and manuscript are private.
 
 [Technical notes and examples](docs/README.md) · [Data sources and attribution](NOTICE.md) · [Historical studies](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/blob/e7d2888b46f5684776fc642468926ebed44ee55f/STUDIES.md)

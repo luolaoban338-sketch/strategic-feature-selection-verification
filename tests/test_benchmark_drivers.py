@@ -112,13 +112,13 @@ def test_common_caps_and_empty_candidate():
     assert list(bench.matched_arms(4,None,None))==[(c,m,False,0) for c,m,_,_ in arms]
 
 
-def joint_decision(streams,proc):
-    plan = bench.design(2,cap=F(1,2))
+def joint_decision(streams,proc,cap=F(1,2),row=1):
+    plan = bench.design(2,cap=cap)
     cells = [np.array([[z,z]],float) for z in streams]
     arms = [CoverAccount.replay(plan,z,proxy_sd=.1,enclosures=True) for z in cells]
-    c,p,u,v = (np.stack([a[i][1] for a in arms]) for i in range(4))
+    c,p,u,v = (np.stack([a[i][row] for a in arms]) for i in range(4))
     def resolve(k,i,peaks):
-        return bench.resolve_family_value(plan,cells[k],1,i,peaks=peaks,proxy_sd=.1)
+        return bench.resolve_family_value(plan,cells[k],row,i,peaks=peaks,proxy_sd=.1)
     return bench.family(c,p,proc,screens=(u,v),resolve=resolve)
 
 
@@ -307,3 +307,19 @@ def test_public_training_map_and_shared_holdout(name,monkeypatch):
             assert row["queue"]==row["labels"]==0
     for block in ("main_4k","family_4k"):
         assert any(r["block"]==block for r in rows)==(name!="hcc")
+
+@pytest.mark.parametrize("direction", [-1, 0, 1])
+def test_joint_ons_locked_cap_and_neighbors(direction):
+    # Exact common first action 19/20. At the tie e-Holm sees 29.5 and
+    # 10.5, giving an intersection mean of 20. The second look loses.
+    cap = F(19, 20)
+    x = np.nextafter(-30., -30. + direction)
+    value = 1 - cap * F(x)
+    hit = (value + 1 + 10 * cap) / 2 >= 20
+    assert joint_decision([[x, 1.], [-10., 1.]], "e_holm", cap, 0) == (
+        ((0,), 1) if hit else ((), 2))
+    # At 40.9 the first account transfers its half to the second.
+    # Both rejections belong to the same decision iff the second reaches 20.
+    y = np.nextafter(-20., -20. + direction)
+    ids = (0, 1) if 1 - cap * F(y) >= 20 else (0,)
+    assert joint_decision([[-42., 1.], [y, 1.]], "fallback", cap, 0) == (ids, 1)

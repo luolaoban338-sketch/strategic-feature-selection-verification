@@ -44,6 +44,30 @@ def _cell(row, metric, digits=None, paired=False):
     return f"${x:.{digits}f}\\pm{se:.{digits}f}$"
 
 
+def _count(row, field):
+    value = float(row[field])
+    if not value.is_integer() or value < 0:
+        raise ValueError(f"invalid {field}")
+    return int(value)
+
+
+def _events(row):
+    errors, total = _count(row, "error_count"), _count(row, "total_count")
+    if not total or errors > total:
+        raise ValueError("invalid error count or denominator")
+    return errors, total
+
+
+def _risk(row, dataset):
+    # The synthetic average includes squared losses with infinite variance.
+    if dataset != "synthetic":
+        return _cell(row, "W")
+    mean = float(row["W_mean"])
+    if not isfinite(mean) or mean < 0:
+        raise ValueError("invalid synthetic W")
+    return f"${mean:.3f}$"
+
+
 def _row(*values):
     return " & ".join(values) + r" \\"
 
@@ -56,7 +80,7 @@ def _tabular(columns, header, groups):
 
 
 def _comparison(data, groups, short=False):
-    methods = ("Minimax", "Naive-E", "ONS-Raw") if short else METHODS
+    methods = ("Minimax", "Naive-E", "ONS-Raw", "Endpoint") if short else METHODS
     headers = ["Set", "$n$"] if short else ["Set"]
     header = _row(*headers, "Rule", "Err.", r"Test $W\downarrow$", r"Gain $\uparrow$", "Valid", "Paid")
     body = []
@@ -67,24 +91,37 @@ def _comparison(data, groups, short=False):
             lead = [LABELS[ds] if not i else ""]
             if short:
                 lead.append("" if i else f"{n:,}")
-            metrics = ("error", "W", "recovery", "valid", "paid")
-            rows.append(_row(*lead, METHODS[method], *(_cell(record, k) for k in metrics)))
+            errors, total = _events(record)
+            rows.append(_row(*lead, METHODS[method], f"${errors}/{total}$", _risk(record, ds),
+                             *(_cell(record, k) for k in ("recovery", "valid", "paid"))))
         body.append(rows)
     return _tabular("lrlrrrrr" if short else "llrrrrr", [header], body)
 
 
 def _family(data):
     header = [
-        _row("Set", "$n$", *(r"\multicolumn{2}{c}{" + name + "}" for name in RULES.values())),
-        r"\cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(lr){7-8}\cmidrule(lr){9-10}",
-        _row("", "", *(["Err.", "Valid"] * 4)),
+        _row("Set", "$n$", "Total", "Exposed", "Nulls",
+             *(r"\multicolumn{2}{c}{" + name + "}" for name in RULES.values())),
+        r"\cmidrule(lr){6-7}\cmidrule(lr){8-9}\cmidrule(lr){10-11}\cmidrule(lr){12-13}",
+        _row("", "", "", "", "", *(["Err.", "Valid"] * 4)),
     ]
     rows = []
     for ds, n in GROUPS:
-        cells = [_cell(data[n].loc[(ds, "ONS-Raw", rule), :], k)
-                 for rule in RULES for k in ("error", "valid")]
-        rows.append(_row(LABELS[ds], f"{n:,}", *cells))
-    return _tabular("lrrrrrrrrr", header, [rows])
+        shared, cells = set(), []
+        for rule in RULES:
+            record = data[n].loc[(ds, "ONS-Raw", rule), :]
+            errors, total = _events(record)
+            exposed = _count(record, "exposed_count")
+            nulls = _count(record, "null_count")
+            heads = _count(record, "head_count")
+            if not (max(errors, heads) <= exposed <= min(total, nulls)) or (nulls and not exposed):
+                raise ValueError(f"invalid queue counts for {ds}, {n}, {rule}")
+            shared.add((total, exposed, nulls, heads))
+            cells.extend((f"${errors}$", _cell(record, "valid")))
+        if len(shared) != 1:
+            raise ValueError(f"inconsistent queue counts for {ds}, {n}")
+        rows.append(_row(LABELS[ds], f"{n:,}", f"${total}$", f"${exposed}$", f"${nulls}$", *cells))
+    return _tabular("lrrrrrrrrrrrr", header, [rows])
 
 
 def _approvals(pool):

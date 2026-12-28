@@ -87,3 +87,22 @@ def test_edition_rejects_an_unrelated_record_even_with_a_valid_csv_digest(tmp_pa
     (tmp_path / "protocol.json").write_text('{"sources": {}}', encoding="utf8")
     with pytest.raises(ValueError, match="source hashes"):
         runner.check_revision(tmp_path)
+
+
+def test_counts_and_plain_means_do_not_admit_an_unreported_se():
+    text = "\nTable 1. Example\nSet\nErr. W Valid\nSynthetic 0/3456 0.630 67.2 ± 0.8\n"
+    expected = [("Synthetic", ["0/3456", "0.630", ("67.2", "0.8")])]
+    assert paper.check_block(text, 1, "Set Err. W Valid", expected) == 5
+    for old, new in [("0/3456", "0/5"), ("0.630", "0.630 ± 0.004"), ("0/3456", "0 ± 0")]:
+        with pytest.raises(ValueError):
+            paper.check_block(text.replace(old, new), 1, "Set Err. W Valid", expected)
+
+
+def test_unexposed_queues_have_no_conditional_error_estimate():
+    row = dict(error_count="0", total_count="192", error_mean="0", exposed_count="0",
+               null_count="0", head_count="0", conditional_error="", valid_mean="83", valid_sem="3")
+    assert paper.family_cells([row]*4)[:3] == ["192", "0", "0"]
+    for altered in [dict(row, conditional_error="0"), dict(row, null_count="1"),
+                    dict(row, exposed_count="2", null_count="2", conditional_error="0")]:
+        with pytest.raises(ValueError):
+            paper.family_cells([row, altered])

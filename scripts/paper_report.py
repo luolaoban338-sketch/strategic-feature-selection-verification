@@ -6,10 +6,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 if __package__:
-    from . import check_paper, paired_tables, paper_tables, plot_figures, summarize_stage2
+    from . import check_paper, paired_tables, paper_diagnostics, paper_statistics, paper_tables
+    from . import plot_figures, summarize_stage2
 else:
     import check_paper
     import paired_tables
+    import paper_diagnostics
+    import paper_statistics
     import paper_tables
     import plot_figures
     import summarize_stage2
@@ -32,7 +35,7 @@ def check_revision(run):
     print(f"All {len(paths)} benchmark inputs and source files match this checkout.")
 
 
-def build(run, out, pdf=None, source=None, cached=False):
+def build(run, out, pdf=None, source=None, cached=False, paths=None):
     """Write a fresh directory only after all requested checks succeed."""
     if source is not None and pdf is None:
         raise ValueError("--source requires --pdf")
@@ -55,6 +58,12 @@ def build(run, out, pdf=None, source=None, cached=False):
         summarize_stage2.build(run, summaries)
         paired_tables.build(summaries, pairs, run)
         if (summaries / "table1_4k.csv").is_file():
+            paper_statistics.enrich(run, summaries)
+            paper_diagnostics.build(run, pairs, paths)
+            # The frozen exporter also writes legacy TeX. Publish only the new
+            # tables from the corrected summaries, never both interpretations.
+            for name in ("table1.tex", "table2.tex", "allmethods.tex", "caps.tex"):
+                (summaries / name).unlink(missing_ok=True)
             paper_tables.build(summaries, pairs, report / "tables")
         plot_figures.draw(summaries, figs, run / "trials.csv", cached=cached)
         if pdf is not None:
@@ -79,5 +88,6 @@ if __name__ == "__main__":
     parser.add_argument("--pdf", type=Path, help="Read-only local manuscript PDF")
     parser.add_argument("--source", type=Path, help="Optional local TeX directory including main.log")
     parser.add_argument("--cached", action="store_true", help="Use only cached Tectonic resources")
+    parser.add_argument("--paths", type=Path, help="Saved interval traces for the post hoc betting audit")
     args = parser.parse_args()
-    build(args.run, args.out, args.pdf, args.source, args.cached)
+    build(args.run, args.out, args.pdf, args.source, args.cached, args.paths)

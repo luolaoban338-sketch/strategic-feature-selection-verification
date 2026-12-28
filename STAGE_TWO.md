@@ -17,37 +17,39 @@ python -m pip install -r requirements.txt
 python -B -X utf8 scripts/paper_report.py --run ../saved-run --out ../paper-report
 ```
 
-For a full local comparison, choose the following variant instead. Omit `--source` if you have only the compiled PDF. The checker opens the supplied files locally and checks the format of external links offline. No manuscript is copied into the output. A failed check leaves the requested output directory uncreated.
+For a full local comparison, include the archived interval traces from the post hoc review. Omit `--source` if you have only the compiled PDF. The checker opens the supplied files locally and checks the format of external links offline. No manuscript is copied into the output. A failed check leaves the requested output directory uncreated.
 
 ```bash
 python -m pip install PyMuPDF
-python -B -X utf8 scripts/paper_report.py --run ../saved-run --out ../checked-report --pdf ../private/main.pdf --source ../private --cached
+python -B -X utf8 scripts/paper_report.py --run ../saved-run --out ../checked-report --pdf ../private/main.pdf --source ../private --paths ../audit/prefixes.csv --cached
 ```
 
 Use the run that supplied the paper when checking exact values. Timings change with machine load. The TeX engine and fonts affect PDF drawing streams.
 
-### Individual steps
+### What the revised report measures
 
-Use fresh sibling directories for the three exports. The broader assessment in `summaries/paired_effects.csv` is kept separate from the compact four-contrast analysis in `paired/paired_effects.csv`.
+The frozen exporter and its notebook retain their original definitions for reproducing historical records. Use `paper_report.py` for this edition. It verifies the original summaries and matched marginal statistics before applying the [reporting corrections](scripts/paper_statistics.py) in a new output directory. The low-level paired script expects the original exporter’s CSVs. To check an existing corrected report directly, run
 
 ```bash
-python -B -X utf8 scripts/summarize_stage2.py --run ../saved-run --out ../summary
-python -B -X utf8 scripts/paired_tables.py --run ../saved-run --summaries ../summary --out ../pairs
-python -B -X utf8 scripts/plot_figures.py --summaries ../summary --trials ../saved-run/trials.csv --out ../figures --cached
-python -B -X utf8 scripts/check_paper.py --pdf ../private/main.pdf --summaries ../summary --paired ../pairs --figures ../figures
+python -B -X utf8 scripts/check_paper.py --pdf ../private/main.pdf --source ../private --summaries ../checked-report/summaries --paired ../checked-report/paired --figures ../checked-report/figures
 ```
+
+- Tables 1, 6 and 7 show unsafe approvals over all splits. `total_count` retains the original denominator, `error_count` counts events and `error_mean` is their ratio. Synthetic absolute test MSE has infinite variance under the Student laws with 2.2 and 3 degrees of freedom and the Pareto law with shape 2.5. Affected absolute-risk SEs are blank. The main summaries include empirical quartiles, mean population risk, median recovery and its effective denominator. Paired risk differences cancel the common squared response on the same test split. Their reported SEs describe observed dispersion.
+- Table 2 counts each locked queue once per procedure. `exposed_count` counts queues with at least one unsafe proposal. `null_count` counts such proposals and `head_count` counts unsafe first proposals. The family error numerator counts queues with any unsafe rejection, even if a safe proposal was deployed. The unconditional denominator is all queues. `conditional_error` is a separate descriptive fraction among exposed queues and is blank when no queue is exposed. On fixed files all safety labels are holdout proxies.
+- Endpoint ONS uses the same proposal, cap and ordered records. With an immutable incumbent on the main segment the contrast is convex in the cost parameter. Both endpoints must pass. The example in Figure 1(c) changes the incumbent with cost.
+- [Paired diagnostics](scripts/paper_diagnostics.py) separate changing the proposed fit from changing the betting rule. The 4,000-label breakdown joins validation-only diagnostics from the same fit at 8,000 after matching its fingerprint, risk and scale. It uses only 4,000-label decisions and marks the breakdown unavailable if identities differ. The optional `--paths` input is an additional local CSV from a prior replay. It records one interval per discordant split at the winning account’s first crossing on the losing account’s weakest interval. Without that file the checker explicitly skips the log-wealth decomposition. The original trial CSV has decisions and prefix lengths but no per-step bets.
 
 - [Vector figures](scripts/plot_figures.py) use the default grids. Figure 1(d) reports strict violations. The checker reconciles equality separately against `shift_null.csv`. Figure 2 compares six betting rules at cap 0.95. Figure 3 uses `selection_pairs.csv` for the paired bound and gain panels. Figure 4 distinguishes all 18 synthetic settings from the three extended settings.
 - [Matched analysis](scripts/paired_tables.py) pairs by dataset, dimension, noise, replicate, horizon and cap. The compact output uses four contrasts, two caps and three horizons, each over three equally weighted strata of 192 splits. Standard errors use differences within each split before combining stratum variances. The [table renderer](scripts/paper_tables.py) writes the six numerical tables in `tables/`. Table 3 lists proof declarations. The four contrasts cover ONS and Static under the two selectors, plus ONS and EB against Static under Cert-SFS.
 - Table 5 uses Cert-SFS minus Vanilla. The gain columns in `deployment_decomposition.csv` use the opposite sign. The checker reverses both components for the printed decomposition. The split records store `candidate_W` for each proposed fit before fallback. An approval at a different deadline may concern a different model.
 - `paired/public_budget.csv` compares the 4,000- and 2,000-label ONS deployments on the same public splits. Recovery is decomposed into changed approvals valued at the longer-budget fit and changed fits on the shorter-budget approvals. `paired/selection_counts.csv` compares the proposal identifiers and counts the fits meeting the budget cutoff in the three extended synthetic strata.
 - Without `--run`, the paired script requires all three saved files `matched_pooled.csv`, `paired_effects.csv` and `deployment_decomposition.csv`. This mode validates summary identities and renders tables. Independent recomputation of paired standard errors requires split records.
-- [Local paper checks](scripts/check_paper.py) target this specific pagination and terminology. They check the 956 printed values including standard errors in Tables 1, 2 and 4–7, the module and declaration names in Table 3, selected budget comparisons, the risk decomposition, and all four embedded figure streams and fonts. They also check page size, numbering, embedded font type, link targets and citation counts. Supplying `--source` adds checks of local TeX citation keys and `main.log`. The combined `paper_report.py --pdf` command also matches the program hashes in the run protocol to the checkout. With `--source`, it compares each regenerated numerical table with its TeX input. The Lean index check does not invoke the proof kernel. Review the page and table mappings if the paper is reflowed.
+- [Local paper checks](scripts/check_paper.py) target this specific pagination and terminology. They check the 992 printed numbers including event counts, denominators and empirical standard errors in Tables 1, 2 and 4–7, the module and declaration names in Table 3, selected budget comparisons, the risk decomposition, and all four embedded figure streams and fonts. They also check page size, numbering, embedded font type, link targets and citation counts. Supplying `--source` adds checks of local TeX citation keys and `main.log`. The combined `paper_report.py --pdf` command also matches the program hashes in the run protocol to the checkout. With `--source`, it compares each regenerated numerical table with its TeX input. The Lean index check does not invoke the proof kernel. Review the page and table mappings if the paper is reflowed.
 
 To check the reporting logic without any private files or TeX installation, run the deterministic fixtures with the standard dependencies.
 
 ```bash
-python -B -X utf8 -m pytest -q tests/test_paper_plots.py tests/test_paired_tables.py tests/test_check_paper.py tests/test_paper_tables.py
+python -B -X utf8 -m pytest -q tests/test_paper_plots.py tests/test_paired_tables.py tests/test_check_paper.py tests/test_paper_tables.py tests/test_paper_statistics.py tests/test_paper_diagnostics.py
 ```
 
 ## Run all four benchmarks
