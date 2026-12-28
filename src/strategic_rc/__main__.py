@@ -67,7 +67,7 @@ def run(lock_text, lines):
     if "update" in cfg:
         if mode not in ("scores", "family"):
             raise ValueError("optional updates require scalar or finite family streams")
-        _fields(cfg["update"], ("rule",), ("pilot", "eta"))
+        _fields(cfg["update"], ("rule",), ("pilot", "eta", "proxy_sd"))
         update = PredictableUpdate(**cfg["update"])
     design = Design(**cfg["design"])
     local = design

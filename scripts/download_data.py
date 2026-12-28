@@ -115,7 +115,7 @@ def hcc(source, coefficients, inverse):
 
 
 def credit(source):
-    """Use the observed default indicator as a regression target."""
+    """Predict next-month non-default so applicants prefer a higher score."""
     with source.open(encoding="utf8", newline="") as f:
         head = next(csv.reader(f))
         if head != ["ID", *(f"X{i}" for i in range(1, 24)), "Y"]:
@@ -131,13 +131,13 @@ def credit(source):
     features["repayment_share"] = features["payment_0"] / features["limit"]
     mutable = {"utilization", "repayment_share"}
     g = np.diag([float(k in mutable) for k in features])
-    return features, data[:, -1], g, None, {
+    return features, 1.0 - data[:, -1], g, None, {
         "source": "https://archive.ics.uci.edu/dataset/350/default+of+credit+card+clients",
         "reference": "Yeh, I. (2009). Default of Credit Card Clients. https://doi.org/10.24432/C55S3H",
         "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
         "design": "Taiwan credit history. 0 indexes September 2005 and 5 indexes April. "
                   "ID, sex, education and marital status excluded.",
-        "target": "Next-month default (0/1). The response is bounded.",
+        "target": "Next-month non-default (1 minus the UCI default indicator).",
         "cost": "Only short-term reported utilization and repayment ratios can be shifted. "
                 "Archived balances, payments, credit limit, age and payment history are fixed. "
                 "Costs are hypothetical, not measured customer behavior.",

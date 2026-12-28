@@ -45,7 +45,7 @@ def test_equal_cap_replay():
     cells = np.stack([z-.1,z],axis=1)
     _,peak = CoverAccount.replay(bench.design(500),cells,proxy_sd=.3)
     low,high = [CoverAccount.matched_replay(cells,cap=c,proxy_sd=.3) for c in (.5,.95)]
-    np.testing.assert_array_equal(low[:2],peak[:2])
+    np.testing.assert_array_equal(high[:2],peak[:2])
     np.testing.assert_array_equal(high[2],peak[5])
     with pytest.raises(ValueError):
         CoverAccount.matched_replay(cells,cap=1,proxy_sd=.3)
@@ -95,6 +95,9 @@ def test_protocol_and_worker_arguments_agree(tmp_path, monkeypatch):
     assert receipt["sha256"]["fair.csv"]==bench.digest(args.out/"fair.csv")
     assert (args.out/"fair.csv").read_text("utf8").splitlines()==["block","fair"]
     assert plan["common_caps"]==[.5,.95] and plan["accounts"]==list(bench.MODES)
+    assert plan["native_cap"]==.95 and plan["kappa"]==.85 and plan["m0"]==16
+    assert plan["supports"]==255 and plan["public_budgets"]==[2000,4000]
+    assert plan["public_4k"]==["credit","acs"]
 
 
 def test_common_caps_and_empty_candidate():
@@ -103,19 +106,19 @@ def test_common_caps_and_empty_candidate():
     arms = list(bench.matched_arms(4,scores,.1))
     assert len(arms)==len(set((c,m) for c,m,_,_ in arms))==12
     for cap,method,approved,spent in arms:
-        if cap==(.95 if method=="Naive-E" else .5):
+        if cap==.95:
             t = bench.first(native[bench.MODES.index(method)]>=20)
             assert (approved,spent)==(bool(t),t or 4)
     assert list(bench.matched_arms(4,None,None))==[(c,m,False,0) for c,m,_,_ in arms]
 
 
 def joint_decision(streams,proc):
-    plan = bench.design(2)
+    plan = bench.design(2,cap=F(1,2))
     cells = [np.array([[z,z]],float) for z in streams]
     arms = [CoverAccount.replay(plan,z,proxy_sd=.1,enclosures=True) for z in cells]
     c,p,u,v = (np.stack([a[i][1] for a in arms]) for i in range(4))
     def resolve(k,i,peaks):
-        return bench.resolve_family_value(plan,cells[k],1,i,peaks=peaks)
+        return bench.resolve_family_value(plan,cells[k],1,i,peaks=peaks,proxy_sd=.1)
     return bench.family(c,p,proc,screens=(u,v),resolve=resolve)
 
 
@@ -174,15 +177,22 @@ def test_worker_to_summary_contract_without_fitting_or_sampling(monkeypatch):
             self.size = x.shape[1]
         def direct(self,*_):
             return np.zeros(self.size)
-        schur = direct
+        def grid(self,subsets,penalties):
+            assert len(subsets)==255 and len(penalties)==7
+            return np.zeros((len(subsets)*len(penalties),self.size))
 
-    def proposal(*_,baseline,epsilon,lower,upper,start,end,**kw):
+    def proposal(*_,baseline,epsilon,lower,upper,start,end,budget,c,**kw):
+        assert c==F(19,20)
         if not active:
             return []
-        b = (.25,)+(0.,)*(len(baseline)-1)
-        model = bench.ExactSegment(tuple(map(F,b)),baseline,epsilon,lower,upper,start,end)
-        return [SimpleNamespace(proposal=SimpleNamespace(coefficients=b,score=1.),
-                model=model,D=.25,tau=.5,score_std=.1,n_req=10.,gap=.1)]
+        winners = []
+        for intercept,score,eff in ((.25,1.,7.),(.5,.5,2000.)):
+            b = (intercept,)+(0.,)*(len(baseline)-1)
+            model = bench.ExactSegment(tuple(map(F,b)),baseline,epsilon,lower,upper,start,end)
+            winners.append(SimpleNamespace(proposal=SimpleNamespace(coefficients=b,score=score),
+                           model=model,D=intercept,tau=intercept,score_std=.1,n_eff=eff,
+                           n_req=10*eff,gap=.1))
+        return bench.rank_for_budget(winners,budget)
 
     def fixed_data(_,n,d,noise):
         x = np.zeros((n,d))
@@ -191,6 +201,8 @@ def test_worker_to_summary_contract_without_fitting_or_sampling(monkeypatch):
 
     def fixed_paths(plan,cells,*,enclosures=False,**kw):
         assert cells.shape[-1]==plan.n
+        assert kw["proxy_sd"]>0
+        assert kw.get("static_cap",plan.c)==plan.c
         return (np.ones((6,plan.n)),)*(4 if enclosures else 2)
 
     monkeypatch.setattr(bench.np.random,"default_rng",lambda *_:None)
@@ -214,9 +226,84 @@ def test_worker_to_summary_contract_without_fitting_or_sampling(monkeypatch):
         buffer.seek(0)
         return pd.read_csv(buffer,float_precision="round_trip")
 
-    plan = dict(verification=2000,jobs=6,reps=2,budgets=bench.BUDGET,split_validation=[400])
+    plan = dict(verification=2000,native_cap=.95,public_4k=[],jobs=6,reps=2,budgets=bench.BUDGET,split_validation=[400])
     main,power = block("main"),block("power")
     reports.checked_accounts(main,power,block("matched"),plan,block("fair"))
     reports.check_allocations(power,block("split"),plan)
-    reports.check_family(main,block("family"))
+    reports.check_family(main,block("family"),cap=.95)
     assert len(reports.reference_table(main))==3
+    cert = power[(power.rep==1) & power.method.eq("ONS-Raw")]
+    assert cert[cert.n<=2000].n_eff.eq(7).all()
+    assert cert[cert.n>2000].n_eff.eq(2000).all()
+    assert cert[cert.n<=2000].candidate_W.eq(.75**2).all()
+    assert cert[cert.n>2000].candidate_W.eq(.5**2).all()
+    assert cert.W.eq(cert.reference_test).all()
+    assert block("split").query("rep==1").candidate_W.eq(.5**2).all()
+    parts = block("parts").query("rep==1")
+    for n in (2000,4000):
+        assert set(parts[parts.n==n].candidate_id) == set(cert[cert.n==n].candidate_id)
+
+
+@pytest.mark.parametrize("name", ["hcc","credit","acs"])
+def test_public_training_map_and_shared_holdout(name,monkeypatch):
+    from types import SimpleNamespace
+
+    n = 6000
+    t = np.arange(n,dtype=float)
+    x = np.sin(np.outer(t,np.arange(1,12)))
+    x[:,0] = t
+    x[bench.NT:,0] += 1e9
+    y = np.cos(t)
+    manip = np.arange(x.shape[1])>=2
+
+    def public(*args):
+        return dict(X=x,y=y,G=np.diag(manip.astype(float)),manipulable=manip,
+                    group=np.where(t%2,41,53))
+
+    def fits(self,subsets,penalties):
+        assert len(set(subsets))==255
+        assert all(cols[:3]==(0,1,2) for cols in subsets)
+        assert any(3 not in cols for cols in subsets)
+        return np.zeros((len(subsets)*len(penalties),self.d))
+
+    tr = x[:bench.NT,0]
+    normalized = 2/np.pi*np.arctan((tr-tr.mean())/tr.std())
+    bound = normalized.max()+.05*np.ptp(normalized)
+    assert bound<1
+
+    def proposal(tx,ty,vx,vy,*,upper,**kw):
+        assert upper[0]==1 and float(upper[1])==pytest.approx(bound)
+        np.testing.assert_allclose(tx[:,1],normalized,atol=1e-14)
+        np.testing.assert_allclose(vx[:,1],bound)
+        return ()
+
+    def cover(model,sx,sy,*args,**kw):
+        assert float(model.upper[1])==pytest.approx(bound)
+        np.testing.assert_allclose(sx[:,1],bound)
+        return np.zeros((1,2,len(sx)))
+
+    def paths(plan,cells,*,proxy_sd,**kw):
+        assert proxy_sd>0 and cells.shape[-1]==plan.n
+        return (np.ones((6,plan.n)),)*2
+
+    monkeypatch.setattr(bench.np.random,"default_rng",lambda *_:SimpleNamespace(permutation=np.arange))
+    monkeypatch.setattr(bench,"public",public)
+    monkeypatch.setattr(bench.RidgePath,"direct",lambda self,*_:np.zeros(self.d))
+    monkeypatch.setattr(bench.RidgePath,"grid",fits)
+    monkeypatch.setattr(bench,"certifiable_candidates",proposal)
+    monkeypatch.setattr(bench,"score_cover",cover)
+    monkeypatch.setattr(bench.CoverAccount,"replay",staticmethod(paths))
+    rows = bench.one((name,"observed",0,0,"unused"))
+    fair = [r for r in rows if r["block"]=="fair"]
+    horizons = [2000] if name=="hcc" else [2000,4000]
+    expected = (y-y[:bench.NT].mean())/y[:bench.NT].std()
+    test_start = bench.NT+512+max(horizons)
+    assert {r["n"] for r in fair}==set(horizons)
+    assert len(fair)==24*len(horizons)
+    for row in fair:
+        assert row["reference_test"]==pytest.approx(np.mean(expected[test_start:]**2))
+        assert row["candidate_W"]==row["reference_test"]
+        if not row["method"].startswith("Vanilla-"):
+            assert row["queue"]==row["labels"]==0
+    for block in ("main_4k","family_4k"):
+        assert any(r["block"]==block for r in rows)==(name!="hcc")

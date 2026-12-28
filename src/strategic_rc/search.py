@@ -113,6 +113,41 @@ class RidgePath:
         beta[list(columns)] = solution
         return beta
 
+    def grid(self, subsets, penalties):
+        """Solve a small common grid in subset-major order.
+
+        Positive penalties give nonsingular restricted Gram systems. The
+        identity rows fix omitted coefficients at zero. At zero penalty
+        use a thin QR reduction and the training-size SVD rank cutoff.
+        """
+        subsets = tuple(_columns(s, self.d) for s in subsets)
+        penalties = np.array([_nonnegative(p, "penalty") for p in penalties])
+        if not subsets or not penalties.size:
+            raise ValueError("empty ridge grid")
+        masks = np.zeros((len(subsets), self.d), dtype=bool)
+        for i, subset in enumerate(subsets):
+            masks[i, list(subset)] = True
+        fits = np.zeros((len(masks), len(penalties), self.d))
+        pos = penalties > 0
+        if pos.any():
+            gram = self._x.T @ self._x
+            rhs = masks * (self._x.T @ self._y)
+            blocks = masks[:, None, :] * gram * masks[:, :, None]
+            diag = np.where(masks[:, None, :], penalties[pos, None], 1.)
+            systems = blocks[:, None] + diag[..., None] * np.eye(self.d)
+            fits[:, pos] = np.linalg.solve(systems, rhs[:, None, :, None])[..., 0]
+        if not pos.all():
+            q, r = np.linalg.qr(self._x, mode="reduced")
+            target = q.T @ self._y
+            for i, subset in enumerate(subsets):
+                if subset:
+                    cutoff = np.finfo(float).eps * max(len(self._x), len(subset))
+                    beta = np.linalg.lstsq(r[:, subset], target, rcond=cutoff)[0]
+                    fits[i][np.ix_(~pos, subset)] = beta
+        if not np.isfinite(fits).all():
+            raise ArithmeticError("nonfinite grid solution")
+        return fits.reshape(-1, self.d)
+
     def _full(self, lam: float) -> tuple[np.ndarray, np.ndarray]:
         if lam not in self._cache:
             with np.errstate(over="raise", invalid="raise"):

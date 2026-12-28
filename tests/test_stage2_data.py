@@ -12,6 +12,26 @@ import pytest
 DATA = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/download_data.py"))
 
 
+def test_credit_rewards_nondefault_and_preserves_feature_order(tmp_path, monkeypatch):
+    source = tmp_path / "credit.csv"
+    source.write_text(",".join(["ID", *(f"X{i}" for i in range(1, 24)), "Y"]) + "\n", "utf8")
+    raw = np.ones((30000, 21))
+    raw[::2, -1] = 0
+    original = raw.copy()
+
+    def load(stream, delimiter, usecols):
+        assert delimiter == "," and usecols == [1, *range(5, 25)]
+        return raw
+
+    monkeypatch.setattr(np, "loadtxt", load)
+    features, y, g, group, meta = DATA["credit"](source)
+    np.testing.assert_array_equal(y, 1 - original[:, -1])
+    np.testing.assert_array_equal(raw, original)
+    assert "non-default" in meta["target"] and group is None
+    assert [k for k, v in zip(features, g.diagonal(), strict=True) if v] == [
+        "utilization", "repayment_share"]
+
+
 def test_duplicate_reduction_is_independent_of_targets_and_preserves_pairs():
     x = dict(history=[1, 1, 4, 4, 7], ratio=[0.2, 0.2, 0.1, 0.1, 0.4])
     y = np.arange(5)

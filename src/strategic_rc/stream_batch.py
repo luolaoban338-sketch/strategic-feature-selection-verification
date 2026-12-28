@@ -12,6 +12,7 @@ from numba import njit
 
 from .baselines import direct_plan
 from .continuum import OffsetRectangle, _partition
+from .evalues import ONS_PRIOR_WEIGHT
 from .exact import ExactSegment
 from .history import Design, _radius
 
@@ -243,12 +244,11 @@ def _update(tail, largest, value, high):
 
 
 @njit(cache=True)
-def _cell(lo, hi, m, radii, level, static, full, cap, upper, actions, stakes=None):
+def _cell(lo, hi, m, radii, level, static, full, cap, initial, upper, actions, stakes=None):
     """Two passes enclose one conservative path with the same past feedback."""
     n = len(hi)
     out = np.ones((6 if full else 1, n))
-    a = cap[0]/2
-    norm_g = norm_r = 1.
+    a, norm_g, norm_r, locked = initial
     mean = small = large = 0.
     ons = eb = clipped = matched = fixed = funded = 1.
     small_top = np.zeros(int(radii[3])+1)
@@ -258,21 +258,23 @@ def _cell(lo, hi, m, radii, level, static, full, cap, upper, actions, stakes=Non
     constant = 1.
     for i in range(n):
         x = hi[i]
+        high_stake = (x < 0) == upper
+        k = 1 if high_stake else 0
+        # Both passes settle the exact first target. Later actions are dyadics.
+        first = locked and i == 0
         actions[0,i] = a
-        ons = _grow(ons,a,x,False,upper)
+        ons = _grow(ons,static[k] if first else a,x,False,upper)
         out[0,i] = ons
         grad = -x/(1-a*x)
         norm_g = np.hypot(norm_g,grad)
         a = max(0.,min(cap[0],a+(grad/norm_g)/norm_g))
         if not full:
             continue
-        rate = min(cap[0],sqrt(2*level*(i+1)/n)/norm_r)
+        rate = initial[0] if first else min(cap[0],sqrt(2*level*(i+1)/n)/norm_r)
         actions[1,i] = rate
-        eb = _grow(eb,rate,x,False,upper)
+        eb = _grow(eb,static[k] if first else rate,x,False,upper)
         norm_r = np.hypot(norm_r,x-mean)
         mean += (x-mean)/(i+1)
-        high_stake = (x < 0) == upper
-        k = 1 if high_stake else 0
         fixed = _grow(fixed,static[k],x,False,upper)
         if i >= m:
             # Both passes use minimum historical magnitudes on a loss and
@@ -317,6 +319,28 @@ def _bracket(q):
     return (down(x) if F(x)>q else x, up(x) if F(x)<q else x)
 
 
+@lru_cache(maxsize=256)
+def _locked_rates(n, alpha, c, sd):
+    target = min(c, direct_plan(n, F(sd), alpha=alpha).static)
+    # Use a binary64 copy in the optimizer and the exact target in settlement.
+    a0 = float(_bracket(target)[0])
+    norm_g = max(sd * sqrt(ONS_PRIOR_WEIGHT) / (1. - a0), 1e-6)
+    if not np.isfinite(norm_g):
+        raise ArithmeticError("prior curvature outside binary64 range")
+    return target, (a0, norm_g, sd, True)
+
+
+def _initial_state(design, proxy_sd):
+    if proxy_sd is None:
+        return None, (float(_bracket(design.c)[0])/2, 1., 1., False)
+    if isinstance(proxy_sd, (bool, np.bool_)):
+        raise TypeError("expected a normalized validation SD")
+    sd = float(proxy_sd)
+    if not np.isfinite(sd) or sd <= 0:
+        raise ValueError("positive finite proxy SD required")
+    return _locked_rates(design.n, design.alpha, design.c, sd)
+
+
 def _floor_balance(q):
     if q >= F.from_float(float(np.finfo(float).max)):
         return np.finfo(float).max
@@ -332,7 +356,7 @@ def _rational_prefixes(design, lo, hi, actions, rate, row, last):
     if row in (0,1,5):
         capital = F(1)
         for i in range(last+1):
-            stake = rate if row==5 else F(float(actions[row,i]))
+            stake = rate if row==5 or (i==0 and rate is not None) else F(float(actions[row,i]))
             capital *= 1-stake*F(float(hi[i]))
             yield capital
         return
@@ -412,12 +436,16 @@ def _trace_bets(record,actions,stakes,rate,cap):
     record["factors"] = factors
 
 
-def cover_paths(design, cells, *, proxy_sd=None, static_cap=F(19,20), enclosures=False,
-                trace=None):
+def cover_paths(design, cells, *, proxy_sd=None, static_cap=None, enclosures=False,
+                trace=None, ons_only=False):
     """Current minima and minimum within-cell peaks of certified lower bounds.
 
-    Static betting uses the exact direct_plan rate. ONS and EB commit binary64
-    actions before settlement. The .95 static default preserves the native arm.
+    ONS, EB and Static settle the same exact locked rate on the first draw.
+    ONS and EB use binary64 for feedback and for subsequent actions.
+    Trace arrays show the optimizer states. initial_rate gives the exact
+    first action whenever a validation scale is supplied.
+    With no locked SD, return just the original ONS path. With a locked SD,
+    ons_only skips the other five paths while preserving ONS initialization.
     With enclosures=True append upper screens for the same two lower-bound
     statistics. These screens must never be used as approval evidence.
     trace(record) receives a detached record per cell. Stake and factor
@@ -425,8 +453,10 @@ def cover_paths(design, cells, *, proxy_sd=None, static_cap=F(19,20), enclosures
     """
     if not isinstance(design,Design) or design.c not in (F(1,2),F(19,20)):
         raise ValueError("benchmark cap must be 1/2 or 19/20")
-    if static_cap not in (F(1,2),F(19,20)):
-        raise ValueError("unknown static cap")
+    if static_cap is None:
+        static_cap = design.c
+    if static_cap != design.c:
+        raise ValueError("static cap must match the design cap")
     if trace is not None and not callable(trace):
         raise TypeError("trace must be callable")
     a = _binary64(cells)
@@ -436,19 +466,19 @@ def cover_paths(design, cells, *, proxy_sd=None, static_cap=F(19,20), enclosures
         raise ValueError("one interval per draw and cell required")
     if not np.isfinite(a).all() or np.any(a[:,0]>a[:,1]) or np.any(a[:,1]>1):
         raise ValueError("invalid normalized scores")
-    full = proxy_sd is not None
+    full = proxy_sd is not None and not ons_only
     if not design.precision_sufficient:
         raise ArithmeticError("rational design precision insufficient")
     if not 0 < float(design.alpha) < 1:
         raise ArithmeticError("level outside binary64 range")
-    rate = min(static_cap,direct_plan(design.n,F(float(proxy_sd)),alpha=design.alpha).static) if full else F(0)
+    rate, initial = _initial_state(design, proxy_sd)
     radii = _parameters(design.alpha,design.beta,design.digits)
-    cap,static = _bracket(design.c),_bracket(rate)
+    cap,static = _bracket(design.c),_bracket(rate if rate is not None else F(0))
     current = peak = upper_current = upper_peak = None
     actions = np.empty((2 if full else 1,design.n))
     level = -np.log(float(design.alpha))
     for cell,(l,h) in enumerate(a):
-        args = (l,h,design.m,radii,level,static,full,cap)
+        args = (l,h,design.m,radii,level,static,full,cap,initial)
         stakes = np.zeros((2,2,design.n)) if trace is not None and full else None
         with np.errstate(over="ignore",under="ignore"):
             val = (_cell(*args,False,actions) if stakes is None
@@ -471,6 +501,8 @@ def cover_paths(design, cells, *, proxy_sd=None, static_cap=F(19,20), enclosures
                           lower_before=before,lower=val.copy(),upper=upper.copy(),
                           refined=refined,peak_lower=peak_cell.copy(),peak_upper=high.copy(),
                           ons=actions[0].copy())
+            if rate is not None:
+                record["initial_rate"] = rate
             if full:
                 _trace_bets(record,actions,stakes,rate,cap)
             trace(record)
@@ -479,14 +511,15 @@ def cover_paths(design, cells, *, proxy_sd=None, static_cap=F(19,20), enclosures
     return current,peak
 
 
-def resolve_family_value(design, cells, row, look, *, peaks):
+def resolve_family_value(design, cells, row, look, *, peaks, proxy_sd=None):
     """Recheck a disputed family look on the original normalized cells.
 
-    Keep the full design horizon for EB. Reconstruct the same predictable
-    actions and only use the prefix ending at the zero-based look.
+    Supply the original candidate's locked normalized proxy_sd. Keep the full
+    design horizon for EB and use only the prefix ending at the zero-based look.
     """
     if row not in (0,1,2,4) or not 0 <= look < design.n:
         raise ValueError("invalid family account or look")
+    rate, initial = _initial_state(design, proxy_sd)
     values = []
     for lo,hi in cells:
         actions = None
@@ -497,8 +530,9 @@ def resolve_family_value(design, cells, row, look, *, peaks):
             prefix[:look+1] = hi[:look+1]
             with np.errstate(over="ignore",under="ignore"):
                 _cell(prefix,prefix,design.m,_parameters(design.alpha,design.beta,design.digits),
-                      -np.log(float(design.alpha)),(0.,0.),True,_bracket(design.c),False,actions)
-        path = _rational_prefixes(design,lo,hi,actions,None,row,look)
+                      -np.log(float(design.alpha)),(0.,0.),True,_bracket(design.c),
+                      initial,False,actions)
+        path = _rational_prefixes(design,lo,hi,actions,rate,row,look)
         if peaks:
             values.append(max(F(1),max(path)))
         else:

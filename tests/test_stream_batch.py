@@ -1,4 +1,5 @@
 from fractions import Fraction as F
+from math import log, sqrt
 
 import numpy as np
 import pytest
@@ -9,7 +10,7 @@ from strategic_rc.exact import ExactSegment
 from strategic_rc.continuum import OffsetRectangle
 from strategic_rc.sequential import Account
 from strategic_rc.history import Design, StakeHistory
-from strategic_rc.stream_batch import score_cover, MODES, _stake, _update
+from strategic_rc.stream_batch import score_cover, MODES, _stake, _update, resolve_family_value
 
 
 @pytest.mark.parametrize("rectangle",[True,False])
@@ -89,7 +90,8 @@ def test_directed_tail_and_stake_bounds(radius, reverse):
 @pytest.mark.parametrize("rule,index",[("ons_raw",0),("empirical_bernstein",1)])
 def test_running_stakes_and_causality(rule,index):
     plan = Design(60,30,F(1,20),F(1,5),digits=20)
-    ref = Account(plan,1,raw=True,policy=PredictableUpdate(rule,pilot=0),stop_on_hit=False)
+    ref = Account(plan,1,raw=True,
+                  policy=PredictableUpdate(rule,pilot=0,proxy_sd=F(.8)),stop_on_hit=False)
     x = np.array([-.5,.4,.75,-6.,-.1]*12)
     cells = np.array([[x,x]])
     current,peak = CoverAccount.replay(plan,cells,proxy_sd=.8)
@@ -104,3 +106,65 @@ def test_running_stakes_and_causality(rule,index):
     cells[0,1,-1] = 1.01
     with pytest.raises(ValueError):
         CoverAccount.replay(plan,cells)
+
+
+@pytest.mark.parametrize("cap", [F(1,2), F(19,20)])
+@pytest.mark.parametrize("sd", [.02, 2., 1.e-12])
+def test_locked_first_action_curvature_and_residuals(cap,sd):
+    plan = Design(12,6,F(1,20),F(1,5),c=cap,digits=16)
+    x = [1.e-13 if sd < 1.e-9 else .01,-2.] + [0.]*10
+    cells = np.array([[x,x]])
+    records = []
+    full = CoverAccount.replay(plan,cells,proxy_sd=sd,enclosures=True,trace=records.append)
+    single = CoverAccount.replay(plan,cells,proxy_sd=sd,enclosures=True,ons_only=True)
+    for a,b in zip(full,single,strict=True):
+        np.testing.assert_array_equal(a[:1],b)
+    r = records[0]
+    expected = min(float(cap),sqrt(2*log(20)/plan.n)/sd)
+    a = r["ons"][0]
+    assert a == r["eb"][0] == pytest.approx(expected,rel=1.e-14)
+    assert F(a) <= r["initial_rate"] == r["static"] < F(np.nextafter(a,np.inf))
+    assert np.all(r["lower"][[0,1],0] == r["lower"][5,0])
+    g = -x[0]/(1-a*x[0])
+    prior = max(16*sd**2/(1-a)**2,1.e-12)
+    assert r["ons"][1] == pytest.approx(max(0,a+g/(prior+g*g)),abs=1.e-14)
+    v = sd**2 + x[0]**2 + (x[1]-x[0])**2
+    eb = min(float(cap),sqrt(2*log(20)*3/(plan.n*v)))
+    assert r["eb"][2] == pytest.approx(eb,rel=1.e-14)
+
+
+@pytest.mark.parametrize("row,name", [(0,"ons"),(1,"eb")])
+@pytest.mark.parametrize("peaks", [True,False])
+def test_family_recheck_uses_locked_prior_and_same_full_horizon(row,name,peaks):
+    plan = Design(6,3,F(1,20),F(1,5),c=F(19,20),digits=16)
+    x = np.array([-.25,.5,-1.,.2,0.,1.])
+    cells = np.array([[x,x],[x-.5,x-.125]])
+    records = []
+    CoverAccount.replay(plan,cells,proxy_sd=2.,trace=records.append)
+    for t in range(plan.n):
+        values = []
+        for record in records:
+            w = best = F(1)
+            for i in range(t+1):
+                a = F(record[name][i]) if i else record["initial_rate"]
+                w *= 1-a*F(record["scores"][1,i])
+                best = max(best,w)
+            values.append(best if peaks else w)
+        found = resolve_family_value(plan,cells[:,:,:t+1],row,t,peaks=peaks,proxy_sd=2.)
+        assert found == min(values)
+
+
+@pytest.mark.parametrize("sd", [0.,-1.,np.inf,np.nan,True])
+def test_invalid_locked_sd_rejected_before_replay(sd):
+    plan = Design(2,1,F(1,20),F(1,5))
+    cells = np.zeros((1,2,2))
+    with pytest.raises((TypeError,ValueError)):
+        CoverAccount.replay(plan,cells,proxy_sd=sd)
+    with pytest.raises((TypeError,ValueError)):
+        resolve_family_value(plan,cells,0,0,peaks=True,proxy_sd=sd)
+
+
+def test_mismatched_static_cap_rejected():
+    plan = Design(2,1,F(1,20),F(1,5),c=F(1,2))
+    with pytest.raises(ValueError,match="match"):
+        CoverAccount.replay(plan,np.zeros((1,2,2)),proxy_sd=.02,static_cap=F(19,20))

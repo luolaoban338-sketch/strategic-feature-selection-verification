@@ -196,8 +196,10 @@ def _mini(cal, out):
     _save(fig,out,"mini")
 
 
-def _power(rows, out):
-    if "cap" in rows and not rows.cap.eq(np.where(rows.method.eq("Naive-E"), .95, .5)).all():
+def _power(rows, out, native_cap=None):
+    expected = native_cap if native_cap is not None else np.where(rows.method.eq("Naive-E"), .95, .5)
+    if (native_cap not in (None, .95) or ("cap" in rows and not rows.cap.eq(expected).all())
+            or (native_cap is not None and "cap" not in rows)):
         raise ValueError("native betting caps differ from the figure legend")
     # Combine identical clipped/raw historical paths only after a row-level check.
     values = rows.pivot(index=["rep", "noise", "n"], columns="method", values=["approved","labels"])
@@ -239,15 +241,15 @@ def _power(rows, out):
     axes[1,1].set_xlabel("Verification budget")
     keys = []
     for method, (name, color, marker, ls) in methods.items():
-        cap = "0.95" if method == "Naive-E" else "0.50"
+        cap = "0.95" if method == "Naive-E" or native_cap == .95 else "0.50"
         keys.append(_key(f"{name} (c={cap})", color, marker, ls, hollow=method in ("ONS-Raw","Historical")))
     _legend(fig, keys, .5, columns=3)
     _save(fig,out,"figure2")
 
 
-def _selection_studies(trials, paired):
+def _selection_studies(trials, paired, native_cap=.5):
     main = trials[(trials.block == "main") & trials.method.isin(SELECTORS)]
-    if "cap" in main and not main.cap.eq(.5).all():
+    if "cap" in main and not main.cap.eq(native_cap).all():
         raise ValueError("unexpected ONS cap in main comparison")
     synth = main[(main.dataset == "synthetic") & (main.d == 20)]
     extra = paired[(paired.block == "matched") & paired.method.isin(SELECTORS) & (paired.d == 20)]
@@ -267,8 +269,8 @@ def _selection_studies(trials, paired):
     return studies
 
 
-def _selection(trials, paired, out):
-    studies = _selection_studies(trials, paired)
+def _selection(trials, paired, out, native_cap=.5):
+    studies = _selection_studies(trials, paired, native_cap)
     fig = plt.figure(figsize=(WIDTH, 2.55))
     a = fig.add_axes((.124, .255, .150, .642))
     b = fig.add_axes((.311, .255, .159, .642))
@@ -304,11 +306,12 @@ def _selection(trials, paired, out):
         ax.tick_params(axis="y", length=0, pad=4)
         ax.spines["left"].set_visible(False)
     a.set_xlim(left=0)
-    a.set_xticks([0,200,400,600])
+    a.locator_params(axis="x", nbins=3)
     b.set_xscale("symlog", linthresh=1, linscale=.7)
     left, right = b.get_xlim()
     b.set_xlim(min(-.25,left),max(165,right))
-    b.set_xticks([0,1,10,100], ["0", "1", "10", "100"])
+    ticks = [t for t in (-100,-10,-1,0,1,10,100) if b.get_xlim()[0]<=t<=b.get_xlim()[1]]
+    b.set_xticks(ticks, [str(t) for t in ticks])
     b.minorticks_off()
     c.set_title("Budget split (4k)")
     c.set_ylabel("Gap closed (%)")
@@ -322,7 +325,7 @@ def _selection(trials, paired, out):
         c.set_xticks(ticks)
     c.set_xlim(ticks[0]-4,ticks[-1]+5)
     c.set_ylim(bottom=min(-5,c.get_ylim()[0]), top=max(70, c.get_ylim()[1]))
-    fig.text(.340, .137, "ONS-Raw   ·   Δ = Cert-SFS − Vanilla-SFS   ·   Top four rows c=0.50",
+    fig.text(.340, .137, f"ONS-Raw   ·   Δ = Cert-SFS − Vanilla-SFS   ·   Top four rows c={native_cap:.2f}",
              ha="center", fontsize=6.25, color=INK)
     fig.text(.340, .080, "Shaded rows use three synthetic noise laws (exploratory).",
              ha="center", fontsize=6.25, color=INK)
@@ -440,8 +443,8 @@ def draw(run, out):
     _mini(cal, out)
     _calibration_figure(cal,shift,plan["eps"],out)
     _power(trials[(trials.block == "power") & (trials.d == 20) &
-                  (trials.dataset == "synthetic")],out)
-    _selection(trials,paired,out)
+                  (trials.dataset == "synthetic")],out,plan.get("native_cap"))
+    _selection(trials,paired,out,plan.get("native_cap",.5))
     _scaling(trials,paired,scaling,out)
 
 

@@ -127,3 +127,20 @@ def test_reject_invalid_inputs_before_selection():
         path.select([[0], [1]], [1], np.sum, constraint=lambda b: 1)
     with pytest.raises(ValueError):
         path.forward(3, [1], np.sum)
+
+
+@pytest.mark.parametrize("n", [7, 24])
+def test_batched_grid_matches_augmented_svd_on_full_search(n):
+    # Duplicate and zero columns exercise singular zero-penalty supports.
+    t = np.arange(n, dtype=float)
+    x = np.cos(np.outer(t, np.arange(10)))
+    x[:, 2] = x[:, 3]
+    x[:, 4] = 0
+    path = RidgePath(x, np.sin(t))
+    subsets = sorted((0, 1) + cols for size in range(1, 9)
+                     for cols in combinations(range(2, 10), size))
+    penalties = (0., .02, .1, .25, .5, 1., 2.)
+    actual = path.grid(subsets, penalties)
+    expected = [path.direct(cols, p) for cols in subsets for p in penalties]
+    assert actual.shape == (255*7, 10)
+    np.testing.assert_allclose(actual, expected, rtol=1e-9, atol=1e-11)

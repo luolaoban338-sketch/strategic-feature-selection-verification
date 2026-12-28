@@ -59,23 +59,34 @@ def compact(effects):
 def decompose(matched):
     """Vanilla minus Cert-SFS, preserving the sign of the archived gain columns.
 
-    An approved Cert-SFS fit on the same split reveals its test risk even at
-    another budget. Where Vanilla alone passes and that risk is never observed,
-    the two separate terms are unidentified, although total gain is known.
+    Each budget has its own Cert-SFS proposal. Its recorded candidate_W is the
+    test risk before approval, or the incumbent risk for an empty queue. Older
+    runs used a single proposal per split, recoverable from any approval.
     """
     split = report.SPLIT
-    seen = matched[matched.approved.eq(100) & ~matched.method.str.startswith("Vanilla-")]
-    risks = seen.groupby(split).W
-    if risks.nunique().gt(1).any():
-        raise ValueError("inconsistent Cert-SFS risk on a split")
-    observed = risks.first()
+    cert_rows = matched[~matched.method.str.startswith("Vanilla-")]
+    key = split + (["n"] if "candidate_W" in matched else [])
+    if ("candidate_id" in cert_rows
+            and cert_rows.groupby(key).candidate_id.nunique(dropna=False).gt(1).any()):
+        raise ValueError("different Cert-SFS candidates require budget-specific candidate_W")
+    if "candidate_W" in matched:
+        approved = cert_rows.approved.eq(100)
+        if (not np.isfinite(cert_rows.candidate_W).all()
+                or cert_rows.groupby(key).candidate_W.nunique().gt(1).any()
+                or not cert_rows.W[approved].eq(cert_rows.candidate_W[approved]).all()):
+            raise ValueError("inconsistent Cert-SFS candidate_W at a fixed budget")
+    else:
+        risks = cert_rows[cert_rows.approved.eq(100)].groupby(split).W
+        if risks.nunique().gt(1).any():
+            raise ValueError("inconsistent Cert-SFS risk on a split")
+        observed = risks.first()
     results = []
     for (n, c), frame in matched.groupby(["n", "cap"]):
         a, b = [frame[frame.method.eq(m)].set_index(split).sort_index() for m in COMPARISONS[0]]
         if not a.index.is_unique or not a.index.equals(b.index):
             raise ValueError("unmatched ONS split identifiers")
         _same(a.reference_test, b.reference_test, "different incumbents")
-        cert = observed.reindex(a.index)
+        cert = a.candidate_W if "candidate_W" in matched else observed.reindex(a.index)
         if (cert.isna() & (a.approved.gt(0) | b.approved.gt(0))).any():
             raise ValueError("unobserved Cert-SFS risk needed for decomposition")
         # Where both fall back, the coefficient of the unknown risk is zero.
@@ -91,7 +102,65 @@ def decompose(matched):
     return pd.DataFrame(results)
 
 
-def recompute(run):
+def public_budgets(trials):
+    """Within-split ONS contrasts, 4000 minus 2000, with a common test set.
+
+    In recovery units, value the change in approval at the longer-budget fit,
+    then value the change of fit on the splits that passed at the short budget.
+    """
+    selected = trials[trials.method.eq("ONS-Raw") & trials.dataset.isin(["credit", "acs"])
+                      & trials.block.isin(["main", "main_4k"])]
+    results = []
+    for ds, rows in selected.groupby("dataset"):
+        x, y = [rows[rows.block.eq(block)].set_index(report.SPLIT).sort_index()
+                for block in ("main", "main_4k")]
+        if (len(x) < 2 or not x.index.is_unique or not x.index.equals(y.index)
+                or not x.n.eq(2000).all() or not y.n.eq(4000).all()):
+            raise ValueError("unmatched public budgets")
+        for k in ("reference_test", "best"):
+            _same(x[k], y[k], "public test set mismatch")
+        gap = x.reference_test - x.best
+        ok = gap.gt(1e-10)
+        for t in (x, y):
+            if not t.approved.isin([0, 100]).all() or not t.recovery.notna().equals(ok):
+                raise ValueError("invalid public decisions or gain denominators")
+            _same(t.W, np.where(t.approved.eq(100), t.candidate_W, t.reference_test),
+                  "invalid deployed risk")
+        decision = (y.approved - x.approved) * (y.reference_test - y.candidate_W)
+        fit = x.approved * (x.candidate_W - y.candidate_W)
+        gain = (y.recovery - x.recovery)[ok]
+        terms = {"decisions": decision[ok] / gap[ok], "fits": fit[ok] / gap[ok]}
+        _same(gain, terms["decisions"] + terms["fits"], "public gap decomposition")
+        row = dict(dataset=ds, splits=len(x), eligible=int(ok.sum()))
+        for key, changes in dict(valid=y.valid-x.valid, W=y.W-x.W, recovery=gain, **terms).items():
+            row[key] = changes.mean()
+            row[key + "_se"] = changes.sem()
+        results.append(row)
+    return pd.DataFrame(results)
+
+
+def selection_counts(trials, matched, plan):
+    """Count affordable proposals and identical models on the extended splits."""
+    rows = matched[matched.cap.eq(plan["native_cap"])]
+    key = report.SPLIT + ["n"]
+    left, right = [rows[rows.method.eq(m)].set_index(key).sort_index() for m in COMPARISONS[0]]
+    power = trials[trials.block.eq("power") & trials.method.eq("ONS-Raw")
+                   & trials.n.isin(BUDGETS)].set_index(key).sort_index()
+    if (not left.index.is_unique or not left.index.equals(right.index)
+            or not left.index.equals(power.index)
+            or not left.candidate_id.fillna("").equals(power.candidate_id.fillna(""))):
+        raise ValueError("unmatched budget-specific proposals")
+    present = power.candidate_id.notna()
+    if (not np.isfinite(power.n_eff[present]).all() or power.n_eff[present].le(0).any()
+            or power.n_eff[~present].notna().any()):
+        raise ValueError("invalid budget estimate")
+    cutoff = power.index.get_level_values("n") * plan["kappa"]
+    same = present & left.candidate_id.eq(right.candidate_id)
+    return pd.DataFrame({"splits": 1, "within": present & power.n_eff.le(cutoff),
+                         "same": same}).groupby(level="n").sum().reset_index()
+
+
+def recompute(run, diagnostics=None):
     """Verify archived bytes and comparator identities before joining by split."""
     counts, plan = report.check(run)
     read = dict(low_memory=False, float_precision="round_trip" if "fair" in counts else None)
@@ -103,9 +172,12 @@ def recompute(run):
         raise ValueError("split counts disagree with receipt")
     matched = pair[pair.block.eq("matched")]
     report.checked_accounts(trials[trials.block.eq("main")], trials[trials.block.eq("power")],
-                            matched, plan, fair)
+                            matched, plan, fair, trials[trials.block.eq("main_4k")])
     if not np.isfinite(matched[list(METRICS)]).all().all():
         raise ValueError("incomplete paired outcomes")
+    if diagnostics is not None and "native_cap" in plan:
+        diagnostics["public_budget.csv"] = public_budgets(trials)
+        diagnostics["selection_counts.csv"] = selection_counts(trials, matched, plan)
     # Difference within split and pool the stratum SEs with equal weights.
     effects, _ = report.paired_effects(matched)
     return report.aggregate(matched, POOL_KEYS), compact(effects), decompose(matched)
@@ -191,7 +263,8 @@ def build(summaries, out, run=None):
             or any((parent / name).exists() for parent in dest.parents
                    for name in ("receipt.json", "protocol.json", "trials.csv", "paired.csv"))):
         raise ValueError("choose a new output directory outside input directories and archived runs")
-    results = recompute(run) if run else None
+    diagnostics = {}
+    results = recompute(run, diagnostics) if run else None
     saved = []
     for i, (name, (keys, fields)) in enumerate(zip(FILES, SCHEMA)):
         path = summaries / name
@@ -211,6 +284,8 @@ def build(summaries, out, run=None):
     tex = render(pool, pairs)
     out.mkdir(parents=True)
     for tab, name in zip((pool, pairs, dec), FILES):
+        tab.to_csv(out / name, index=False)
+    for name, tab in diagnostics.items():
         tab.to_csv(out / name, index=False)
     (out / "caps.tex").write_text(tex, encoding="utf8")
 

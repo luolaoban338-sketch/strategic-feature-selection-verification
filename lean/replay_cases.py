@@ -28,10 +28,10 @@ def boolean(x):
     return "true" if x else "false"
 
 
-def replay(stream):
+def replay(stream, cap=F(1,2)):
     records = []
     cells = np.array([[stream, stream]], dtype=float)
-    result = CoverAccount.replay(bench.design(len(stream)), cells, proxy_sd=.02,
+    result = CoverAccount.replay(bench.design(len(stream),cap=cap), cells, proxy_sd=.02,
                                  enclosures=True, trace=records.append)
     return cells, result, records[0]
 
@@ -41,7 +41,8 @@ def joint(streams, proc):
     a, b, c, d = (np.array([result[j][1] for _,result,_ in vals]) for j in range(4))
 
     def resolve(k, i, peaks):
-        return bench.resolve_family_value(bench.design(2),vals[k][0],1,i,peaks=peaks)
+        return bench.resolve_family_value(bench.design(2,cap=F(1,2)),vals[k][0],1,i,
+                                          peaks=peaks,proxy_sd=.02)
 
     ids, paid = bench.family(a,b,proc,screens=(c,d),resolve=resolve)
     return f"({paid}, {list(ids)})"
@@ -71,16 +72,17 @@ def generate():
                     "  norm_num"+(f" [{defs}]" if defs else ""), ""])
 
     def capital(name, stream, row, expression, i=-1):
-        _, _, data = replay(stream)
+        # The historical tie uses the half cap. All three immediate-start
+        # methods exercise the same non-dyadic 19/20 first action.
+        _, _, data = replay(stream, cap=F(1,2) if row==2 else F(19,20))
         l, z, h = [q(data[k][row,i]) for k in ("lower_before","lower","upper")]
         ok = boolean(data["lower"][row,i] >= 20)
         theorem(name, f"checkPass ({expression})\n      {l} {z}\n      {h} {ok}", "checkPass")
 
     for side, d in (("above",-1),("tie",0),("below",1)):
-        for method, row, x, stake in (("ons",0,-76,"1/4"),("eb",1,-38,"1/2"),
-                                      ("static",5,-20,"19/20")):
-            v = np.nextafter(float(x),float(x+d))
-            capital(f"{method}_{side}", [v, 1.], row, f"1 - ({stake})*{q(v)}", 0)
+        for method, row in (("ons",0),("eb",1),("static",5)):
+            v = np.nextafter(-20.,-20.+d)
+            capital(f"{method}_{side}", [v, 1.], row, f"1 - (19/20)*{q(v)}", 0)
         v = np.nextafter(-.5,-.5+d)
         capital(f"historical_{side}",[0.]*5+[-2.]*4+[v],2,f"2^4 * (1 - {q(v)}/2)")
         x = np.nextafter(-52.,-52.+d)

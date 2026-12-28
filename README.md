@@ -29,7 +29,7 @@ This checks file hashes and saved Lean evidence, regenerates arithmetic examples
 
 ## Reproduce the paper
 
-The reported results use the [frozen v2 code](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/tree/ae4d984c363eb084225f33df60d86e4ad7102883). This branch includes later [numerical and multiple-testing updates](STAGE_TWO.md#decision-audit). Their impact on those experimental results has not been measured.
+The Stage II.1 benchmark searches all 255 nonempty subsets of eight screened features. It ranks the fitted models for the verification budget and uses a common betting cap of 0.95. The [protocol](STAGE_TWO.md) describes the paired 2,000- and 4,000-label comparisons on credit and income, the cap sensitivity analysis and the training-only feature bounds.
 
 - **With saved records**, [paper_report.py](scripts/paper_report.py) rebuilds the [four vector figures](scripts/plot_figures.py) and [paired tables](scripts/paired_tables.py). An optional [local check](scripts/check_paper.py) compares them with a supplied PDF.
 - **For a new study**, see the [benchmark protocol](STAGE_TWO.md#run-all-four-benchmarks). The original split files and manuscript are private.

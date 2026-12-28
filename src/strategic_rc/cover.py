@@ -32,12 +32,12 @@ class CoverAccount:
         return matched_peaks(normalized_cells,cap,proxy_sd,trace=trace)
 
     @staticmethod
-    def replay(design, normalized_cells, *, proxy_sd=None, static_cap=F(19,20),
-               enclosures=False, trace=None):
+    def replay(design, normalized_cells, *, proxy_sd=None, static_cap=None,
+               enclosures=False, trace=None, ons_only=False):
         """Benchmark-only path replay on normalized intervals from score_cover."""
         from .stream_batch import cover_paths
         return cover_paths(design, normalized_cells, proxy_sd=proxy_sd, static_cap=static_cap,
-                           enclosures=enclosures, trace=trace)
+                           enclosures=enclosures, trace=trace, ons_only=ons_only)
 
     def __init__(
         self, design, U, count, *, mode="historical", weights=None, depth=None

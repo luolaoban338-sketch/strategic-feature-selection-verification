@@ -66,7 +66,7 @@ def _require_grid(rows, keys, expected, methods, caps=None):
         raise ValueError(f"incomplete or duplicate comparator grid for {methods}")
 
 
-def checked_accounts(main, power, matched, plan, fair=None):
+def checked_accounts(main, power, matched, plan, fair=None, main_4k=None):
     """Reconcile native and equal-cap replays per split without pooling repeated observations."""
     base = main[SPLIT].drop_duplicates()
     if (len(base) != plan["jobs"] or not main.n.eq(plan["verification"]).all()
@@ -84,6 +84,18 @@ def checked_accounts(main, power, matched, plan, fair=None):
                 or not synth.groupby("d").noise.nunique().eq(len(plan["noise"])).all()):
             raise ValueError("unexpected synthetic noise roster")
     _require_grid(main, SPLIT, base, MAIN)
+    public_4k = plan.get("public_4k", [])
+    extra_public = base[base.dataset.isin(public_4k)].assign(n=4000)
+    if (not set(public_4k).issubset({"credit","acs"}) or set(extra_public.dataset)!=set(public_4k)
+            or ("native_cap" in plan and set(public_4k)!=set(base.dataset).intersection({"credit","acs"}))
+            or (public_4k and (main_4k is None or plan.get("public_budgets")!=[2000,4000]))):
+        raise ValueError("incomplete public 4k roster")
+    if main_4k is not None:
+        _require_grid(main_4k, SPLIT+["n"], extra_public, MAIN)
+        if not main_4k.block.eq("main_4k").all():
+            raise ValueError("unexpected public 4k block")
+        if len(main_4k):
+            main = pd.concat([main, main_4k], ignore_index=True)
     extra = base[(base.dataset=="synthetic") & (base.d==20) & base.noise.isin(EXTENDED)]
     if len(extra) != len(EXTENDED)*plan["reps"]:
         raise ValueError("missing extended noise stratum")
@@ -93,16 +105,19 @@ def checked_accounts(main, power, matched, plan, fair=None):
     matched_grid = horizons[horizons.n.isin([2000,4000,8000])]
     _require_grid(matched, keys, matched_grid, [p+m for p in PREFIXES for m in ACCOUNTS[:3]], CAPS)
     if fair is not None:
-        full = pd.concat([base.assign(n=plan["verification"]), horizons]).drop_duplicates()
+        full = pd.concat([base.assign(n=plan["verification"]), extra_public, horizons]).drop_duplicates()
         _require_grid(fair, keys, full, [p+m for p in PREFIXES for m in ACCOUNTS], CAPS)
         if not fair.block.eq("fair").all():
             raise ValueError("unexpected block in fair.csv")
 
     primary = main[main.method.isin(NATIVE)].copy()
     power = power.copy()
+    adaptive = "native_cap" in plan
+    if adaptive and plan["native_cap"]!=.95:
+        raise ValueError("incorrect common native cap")
     for frame in (primary, power):
-        expected = np.where(frame.method.eq("Naive-E"), .95, .5)
-        if (fair is not None and "cap" not in frame) or ("cap" in frame and not frame.cap.eq(expected).all()):
+        expected = plan["native_cap"] if adaptive else np.where(frame.method.eq("Naive-E"), .95, .5)
+        if ((fair is not None or adaptive) and "cap" not in frame) or ("cap" in frame and not frame.cap.eq(expected).all()):
             raise ValueError("incorrect native cap")
         frame["cap"] = expected
     rows = pd.concat([primary, power, matched, fair],ignore_index=True)
@@ -110,28 +125,38 @@ def checked_accounts(main, power, matched, plan, fair=None):
     locked = ["U"]
     ids = {"stream_id", "candidate_id", "proxy_sd"}
     # Frozen v2 did not record fingerprints. It supports outcome consistency checks only.
-    if fair is not None or ids.intersection(rows):
+    if adaptive or fair is not None or ids.intersection(rows):
         if not ids.issubset(rows) or rows.stream_id.isna().any():
             raise ValueError("missing arm fingerprints")
         if (rows.groupby(keys).stream_id.nunique().ne(1).any()
-                or main.stream_id.isna().any() or main.groupby(SPLIT).stream_id.nunique().ne(1).any()):
+                or main.stream_id.isna().any() or main.groupby(keys).stream_id.nunique().ne(1).any()):
             raise ValueError("different verification prefixes for paired arms")
-        main_ids = main.pivot(index=SPLIT, columns="method", values="candidate_id")
+        main_ids = main.pivot(index=keys, columns="method", values="candidate_id")
         if (main_ids[["Minimax","Vanilla-ONS-Raw","Vanilla-Historical"]]
                 .nunique(axis=1, dropna=False).ne(1).any()
                 or main_ids[[*ACCOUNTS,"Student","Triple","Huber","Endpoint"]]
                 .nunique(axis=1, dropna=False).ne(1).any()):
             raise ValueError("main comparisons use different candidate IDs")
         locked += ["candidate_id", "proxy_sd"]
+    # Cert-SFS uses the declared budget. The validation-only Vanilla fit stays fixed.
+    identity = SPLIT + ["selector"]
+    if adaptive:
+        rows["proposal_budget"] = rows.n.where(rows.selector.eq("Cert"), 0)
+        identity += ["proposal_budget"]
     if (not rows.queue.isin(range(5)).all()
-            or rows.groupby(SPLIT+["selector"]).queue.nunique().ne(1).any()):
+            or rows.groupby(identity).queue.nunique().ne(1).any()):
         raise ValueError("different queue sizes within a selector")
+    if adaptive and "cert_queue" in rows:
+        cert = rows.selector.eq("Cert")
+        if (not rows.queue[~cert].eq(1).all() or not rows.queue[cert].eq(rows.cert_queue[cert]).all()
+                or rows.groupby(keys).cert_queue.nunique(dropna=False).ne(1).any()):
+            raise ValueError("inconsistent recorded Cert-SFS queue")
     empty = rows.selector.eq("Cert") & rows.queue.eq(0)
     if (rows.loc[empty,locked].notna().any().any() or rows.loc[~empty,locked].isna().any().any()
             or not np.isfinite(rows.loc[~empty,"U"]).all() or not rows.loc[~empty,"U"].gt(0).all()
             or ("proxy_sd" in locked and not (np.isfinite(rows.loc[~empty,"proxy_sd"])
                                               & rows.loc[~empty,"proxy_sd"].gt(0)).all())
-            or (rows.groupby(SPLIT+["selector"])[locked].nunique(dropna=False)>1).any().any()):
+            or (rows.groupby(identity)[locked].nunique(dropna=False)>1).any().any()):
         raise ValueError("candidate, scale or score bound changed within a selector")
     if (rows.groupby(SPLIT)[["reference","reference_test","best"]].nunique(dropna=False)>1).any().any():
         raise ValueError("different reference or candidate pool for paired arms")
@@ -160,8 +185,16 @@ def checked_accounts(main, power, matched, plan, fair=None):
     outcomes = ["approved", "labels", "W", "population_W", "error", "valid"]
     if (rows.groupby(keys+["method","cap"])[outcomes].nunique(dropna=False)>1).any().any():
         raise ValueError("overlapping account replays disagree")
-    if (rows[approved].groupby(SPLIT+["selector"])[["W","population_W"]].nunique(dropna=False)>1).any().any():
+    if (rows[approved].groupby(identity)[["W","population_W"]].nunique(dropna=False)>1).any().any():
         raise ValueError("approved risk differs for a fixed candidate")
+    if adaptive:
+        if ("candidate_W" not in rows or not np.isfinite(rows.candidate_W).all()
+                or not rows.W[approved].eq(rows.candidate_W[approved]).all()
+                or not rows.reference_test[empty].eq(rows.candidate_W[empty]).all()
+                or rows.groupby(identity).candidate_W.nunique(dropna=False).gt(1).any()
+                or rows.groupby(SPLIT+["candidate_id"]).candidate_W.nunique().gt(1).any()):
+            raise ValueError("inconsistent pre-approval candidate risk")
+        rows = rows.drop(columns="proposal_budget")
     return rows
 
 
@@ -188,7 +221,7 @@ def check_allocations(power, allocations, plan):
             raise ValueError("inconsistent allocation queue or labels")
 
 
-def check_family(main, family):
+def check_family(main, family, cap=.5):
     """Check the common queue, first rejection set and any-error indicator."""
     accounts = ("ONS-Raw", "EB-Raw", "Historical", "CompositeRaw")
     head = main[main.method=="ONS-Raw"].set_index(SPLIT)
@@ -223,7 +256,7 @@ def check_family(main, family):
                 or (ids and (pd.isna(first) or ids[0]!=first)) or (not ids and not pd.isna(first))
                 or not (nulls | taken).issubset(range(len(ids)))
                 or (row.method=="fixed_sequence" and raw_taken!=list(range(len(taken))))
-                or row.cap!=.5
+                or row.cap!=cap
                 or row.approved!=100*bool(taken) or row.error!=int(bool(nulls & taken))
                 or (taken and (pd.isna(row.candidate_id) or row.candidate_id not in {ids[i] for i in taken}
                                or not 1<=row.labels<=row.n))
@@ -298,6 +331,23 @@ def aggregate(data,cols):
                 a.loc[~equal,(k,"sem")] = pooled[~equal]
     a.columns = ["_".join(x) for x in a.columns]
     return a.reset_index()
+
+
+def selection_pairs(accounts, cap):
+    """Use paired proposals for U and a positive common gap for normalized gain."""
+    methods = ("ONS-Raw", "Vanilla-ONS-Raw")
+    main = accounts.block.isin(["main","main_4k"])
+    extended = accounts.block.eq("matched") & accounts.n.eq(4000)
+    sample = accounts.loc[(main | extended) & accounts.cap.eq(cap)
+                          & accounts.method.isin(methods)].copy()
+    keys = SPLIT + ["n"]
+    pairs = sample.groupby(keys)
+    if (pairs.method.nunique().ne(2).any() or pairs.size().ne(2).any()
+            or pairs.recovery.count().eq(1).any()):
+        raise ValueError("incomplete ONS pair or mismatched gain denominators")
+    sample.loc[pairs.U.transform("count").ne(2), "U"] = np.nan
+    return aggregate(sample[keys + ["method","cap","U","recovery"]],
+                     ["dataset","d","noise","n","method","cap"])
 
 
 def fmt(q,metric):
@@ -384,6 +434,10 @@ def build(run,out):
     if "fair" not in counts and any((out/name).exists() for name in
                                     ("fair.csv","fair_pooled.csv","reference_diagnostics.csv")):
         raise ValueError("select a fresh report directory for the v2 release")
+    if not plan.get("public_4k") and any((out/name).exists() for name in ("table1_4k.csv","table2_4k.csv")):
+        raise ValueError("select a fresh report directory without public 4k tables")
+    if "native_cap" not in plan and (out/"selection_pairs.csv").exists():
+        raise ValueError("select a fresh report directory without revised selection pairs")
     # One last-bit change in test risk can change a tiny recovery denominator.
     # Preserve v2's original parser for byte-for-byte legacy table replication.
     read = dict(low_memory=False, float_precision="round_trip" if "fair" in counts else None)
@@ -401,11 +455,21 @@ def build(run,out):
             raise ValueError(key)
     a = t[t.block=="main"]
     family = t[t.block=="family"]
+    a4 = t[t.block=="main_4k"]
+    family4 = t[t.block=="family_4k"]
+    cap = plan.get("native_cap", .5)
+    if "native_cap" in plan:
+        for frame in (t[t.block.isin(["split","parts"])], pair[pair.block=="parts"]):
+            if "cap" not in frame or not frame.cap.eq(cap).all():
+                raise ValueError("unexpected split or resolution cap")
     keys = ["dataset","noise","d","rep"]
     assert len(a)==plan["jobs"]*len(MAIN) and not a.duplicated(keys+["method"]).any()
     assert (a.groupby(keys).method.nunique()==len(MAIN)).all()
-    check_family(a, family)
+    check_family(a, family, cap)
+    if len(a4) or len(family4):
+        check_family(a4, family4, cap)
     assert (a.valid==a.approved-100*a.error).all()
+    assert (a4.valid==a4.approved-100*a4.error).all()
     assert (t.paid.dropna().between(0,100)).all()
     assert np.allclose(t.loc[t.paid.notna(),"labels"],t.paid.dropna()*t.loc[t.paid.notna(),"n"]/100)
     assert not cal.duplicated(["rep","noise","method","alpha","block","v"]).any()
@@ -414,13 +478,14 @@ def build(run,out):
     cal = cal.drop(columns=["approved","theta"])
     assert (scale.match.dropna()==1).all() and timing.sufficient.all()
     p = t[t.block=="power"]
-    accounts = checked_accounts(a, p, pair[pair.block=="matched"], plan, fair)
+    accounts = checked_accounts(a, p, pair[pair.block=="matched"], plan, fair, a4)
     check_allocations(p, t[t.block=="split"], plan)
     effects, by_stratum = paired_effects(accounts)
-    val = a.reference_test-a.best
-    chosen = val>1e-10
-    assert np.allclose(100*(a.reference_test-a.W)[chosen]/val[chosen],a.recovery[chosen])
-    assert a.recovery[~chosen].isna().all()
+    for frame in (a, a4):
+        val = frame.reference_test-frame.best
+        chosen = val>1e-10
+        assert np.allclose(100*(frame.reference_test-frame.W)[chosen]/val[chosen],frame.recovery[chosen])
+        assert frame.recovery[~chosen].isna().all()
     groups = {
         "table1": (a,["dataset","method"]),
         "table2": (family,["account","dataset","method"]),
@@ -438,7 +503,12 @@ def build(run,out):
     if fair is not None:
         groups["fair"] = (fair,["dataset","d","noise","n","method","cap"])
         groups["fair_pooled"] = (fair,["dataset","n","method","cap"])
+    if plan.get("public_4k"):
+        groups["table1_4k"] = (a4,["dataset","method"])
+        groups["table2_4k"] = (family4,["account","dataset","method"])
     agg = {name:aggregate(*group) for name,group in groups.items()}
+    if "native_cap" in plan:
+        agg["selection_pairs"] = selection_pairs(accounts, cap)
     if plan.get("reference_diagnostics"):
         agg["reference_diagnostics"] = reference_table(a)
     effects.to_csv(out/"paired_effects.csv",index=False)

@@ -48,7 +48,7 @@ def contracts():
              "scripts/summarize_stage2.py"]
     paths.extend("src/strategic_rc/"+m+".py" for m in (
         "stream_batch", "exact", "history", "cover", "continuum", "composite",
-        "multiple_test", "baselines", "power"))
+        "multiple_test", "baselines", "evalues", "power"))
     return {path: sha(HERE.parent / path) for path in paths}
 
 

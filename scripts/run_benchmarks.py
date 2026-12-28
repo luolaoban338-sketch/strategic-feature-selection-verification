@@ -11,6 +11,7 @@ import sys
 from concurrent.futures import ProcessPoolExecutor
 from fractions import Fraction as F
 from functools import lru_cache, partial
+from itertools import combinations
 from pathlib import Path
 from time import perf_counter
 
@@ -33,11 +34,14 @@ from strategic_rc.continuum import OffsetRectangle
 from strategic_rc.exact import ExactSegment
 from strategic_rc.search import RidgePath
 from strategic_rc.preprocessing import LockedClip
-from strategic_rc.selection import certifiable_candidates, _score_profile as score_profile
+from strategic_rc.selection import KAPPA, certifiable_candidates, rank_for_budget, _score_profile as score_profile
 from strategic_rc.stream_batch import score_cover, resolve_family_value, MODES
 
 NOISE = ["Gaussian", "t2.2", "t3", "t5", "Lognormal", "Pareto"]
 REAL = ["hcc", "credit", "acs"]
+CAP = F(19,20)
+PUBLIC_4K = ["credit","acs"]
+PUBLIC_BUDGETS = [2000,4000]
 BUDGET = [250, 500, 1000, 2000, 4000, 8000]
 RADII = [.125, .25, .375, .5, .75, 1, 1.5, 2, 3, 4, 8, 16, 32]
 GRID = [0., .02, .1, .25, .5, 1., 2.]
@@ -75,7 +79,7 @@ def public(path, name):
 
 
 @lru_cache(None)
-def design(n,digits=16,cap=F(1,2)):
+def design(n,digits=16,cap=CAP):
     return Design(n,n//2,ALPHA,F(1,5),c=cap,digits=digits)
 
 
@@ -89,10 +93,12 @@ def fingerprint(*arrays):
     return h.hexdigest()
 
 
-def matched_arms(n, cells, sd):
+def matched_arms(n, cells, sd, *, native_peaks=None):
     """Settle both caps on one precomputed cover. No validation or fitting here."""
-    for cap in (F(1,2), F(19,20)):
-        if cells is not None:
+    for cap in (F(1,2), CAP):
+        if cap == CAP and native_peaks is not None:
+            peaks = native_peaks
+        elif cells is not None:
             _, peaks = CoverAccount.replay(design(n,cap=cap),cells[:,:,:n],
                                            proxy_sd=sd,static_cap=cap)
         for j,method in enumerate(MODES):
@@ -165,7 +171,7 @@ def eval_risk(resid, shift, var=0.):
     return max(float(np.mean((resid+t)**2))+var for t in (0,shift))
 
 
-def reference_diagnostics(pool,b0,van,minimax,test_risk,population=None,endpoint=None):
+def reference_diagnostics(pool,b0,van,minimax,test_risk,population=None,endpoint=None,*,oracle=None):
     """Offline references only. The same validation minimizer passes the
     worst-risk constraint iff a feasible fit exists, since b0 is immutable.
     Oracle information never enters the queue, stakes or approval rules.
@@ -176,7 +182,9 @@ def reference_diagnostics(pool,b0,van,minimax,test_risk,population=None,endpoint
     record = dict(gated_selected=int(ok),gated_W=test_risk(deployed),
                   gated_error=int(ok and target(deployed)>=(1+float(EPS))*target(b0)),
                   oracle_endpoint=None,oracle_worst=None)
-    if population is not None:
+    if oracle is not None:
+        record.update(oracle_endpoint=oracle[0],oracle_worst=oracle[1])
+    elif population is not None:
         options = [b0,*pool]
         record.update(oracle_endpoint=min(map(endpoint,options)),
                       oracle_worst=min(map(population,options)))
@@ -201,11 +209,32 @@ def location_tests(r, delta):
     return tests
 
 
+def _grid_risks(x, y, pool, shifts):
+    """Endpoint maximum and midpoint risks via a common second-moment matrix."""
+    gram = x.T @ x / len(y)
+    base = (np.sum((pool @ gram) * pool, axis=1)
+            - 2 * (pool @ (x.T @ y / len(y))) + (y @ y) / len(y))
+    mean = pool @ x.mean(axis=0) - y.mean()
+    return (base + np.maximum(0., shifts*(2*mean + shifts)),
+            base + shifts*(mean + .25*shifts))
+
+
+def _subsets(fixed, d):
+    """Keep the reference terms and include each nonempty optional subset."""
+    return sorted(tuple(range(fixed)) + s for size in range(1, d-fixed+1)
+                  for s in combinations(range(fixed, d), size))
+
+
+def _proxy_sd(q):
+    return max(q.score_std/float(q.model.U), 1e-12)
+
+
 def one(spec, *, seed=SEED, splits=SPLITS):
     name, noise, d, rep, path = spec
     synth = name == "synthetic"
     extended = synth and d==20 and noise in ("Gaussian","t3","Lognormal")
-    nmax = 8000 if extended else N
+    budgets = BUDGET if extended else PUBLIC_BUDGETS if name in PUBLIC_4K else [N]
+    nmax = max(budgets)
     rng = np.random.default_rng([seed,rep,d,NOISE.index(noise) if synth else 10+REAL.index(name)])
     if synth:
         x,y,truth = sample(rng, NT+512+nmax+1600,d,noise)
@@ -228,7 +257,9 @@ def one(spec, *, seed=SEED, splits=SPLITS):
             raise ValueError("duplicate transformed row")
     if not core or not np.all(g[core]==0):
         raise ValueError("invalid immutable reference")
-    x = LockedClip((-1,)*d,(1,)*d).transform(x)
+    clip = (LockedClip((-1,)*d,(1,)*d) if synth else
+            LockedClip.fit(x[:NT], q=(0.,1.), expansion=.05))
+    x = clip.transform(x)
     raw = np.column_stack([np.ones(NT),x[:NT,core]])
     ref = RidgePath(raw,y[:NT]).direct(range(len(core)+1),.02)
     corr = abs(x[:NT].T@(y[:NT]-raw@ref))
@@ -240,22 +271,40 @@ def one(spec, *, seed=SEED, splits=SPLITS):
     g = g[np.ix_(idx,idx)]
     g = np.pad((g+g.T)*.1/max(1e-12,np.diag(g).max()),((1,0),(1,0)))
     x = np.column_stack([np.ones(len(x)),x[:,idx]])
-    clip = LockedClip((1,)+(-1,)*(k-1),(1,)*k)
-    x = clip.transform(x)
     b0 = np.pad(ref, (0,k-len(ref)))
-    lo,hi = clip.lower,clip.upper
+    lo = (1,)+tuple(clip.lower[i] for i in idx)
+    hi = (1,)+tuple(clip.upper[i] for i in idx)
     end = tuple(tuple(map(F,row)) for row in g)
     start = ((0,)*k,)*k
     baseline = tuple(map(F,b0))
     options = dict(baseline=baseline,epsilon=EPS,lower=lo,upper=hi,start=start,end=end)
-    subsets = [tuple(range(len(ref)+j)) for j in (1,2,4,8) if len(ref)+j<=k]
-    path = RidgePath(x[:NT],y[:NT])
-    # Order proposals by a positive-ridge Schur pilot. Re-solve every grid point.
-    subsets.sort(key=lambda s: np.mean((x[:NT]@path.schur(s,.1)-y[:NT])**2))
-    pool = [path.direct(s,p) for s in subsets for p in GRID]
-    test = slice(NT+512+nmax,None)
+    subsets = _subsets(len(ref), k)
+    pool = RidgePath(x[:NT],y[:NT]).grid(subsets,GRID)
+    shifts = np.sum((pool @ g) * pool, axis=1)
+    val = slice(NT,NT+512)
+    test = slice(val.stop+nmax,None)
+    if len(y) <= test.start:
+        raise ValueError("insufficient rows for a disjoint test set")
     rows = []
     common = dict(dataset=name,rep=rep,noise=noise,d=d)
+
+    def fit(nval,budget,scores=None):
+        selection = slice(NT,NT+nval)
+        if scores is None:
+            scores,_ = _grid_risks(x[selection],y[selection],pool,shifts)
+        return certifiable_candidates(
+            x[:NT],y[:NT],x[selection],y[selection],subsets=subsets,
+            penalties=GRID,taus=RADII,budget=budget,c=CAP,alpha=ALPHA,
+            _grid=(pool,scores),**options)
+
+    scores,mid = _grid_risks(x[val],y[val],pool,shifts)
+    nom = pool[mid.argmin()]
+    van = pool[scores.argmin()]
+    vanilla = ExactSegment(tuple(map(F,van)),**options)
+    candidates = fit(512,N,scores)
+    queues = {n:rank_for_budget(candidates,n)[:4] for n in budgets}
+    split_qs = [(t,fit(t,TOTAL-t)[:4]) for t in splits] if extended else []
+    # All fits and orders are now locked, including the split-specific queues.
     if synth:
         cov = 2/np.pi*np.arcsin(.125)
 
@@ -269,25 +318,26 @@ def one(spec, *, seed=SEED, splits=SPLITS):
         v = x[test]@b-y[test]
         return eval_risk(v if group is None else v[groups[test]==group],u)
 
-    def fit(nval):
-        val = slice(NT,NT+nval)
-        queue = certifiable_candidates(x[:NT],y[:NT],x[val],y[val],subsets=subsets,
-                                       penalties=GRID,taus=RADII,**options)
-        return queue[:4]
-
-    val = slice(NT, NT+512)
     def minimax(b):
         return eval_risk(x[val]@b-y[val],b@g@b)
-    nom = min(pool,key=lambda b: np.mean((x[val]@b-y[val]+.5*(b@g@b))**2))
-    van = min(pool,key=minimax)
-    vanilla = ExactSegment(tuple(map(F,van)),**options)
-    qs = fit(512)
-    split_qs = [(t,fit(t)) for t in splits] if extended else []
-    # All candidates, scores and orders are now fixed for every arm.
     w0 = risk(b0)
     w0test = risk(b0,population=False)
-    best = min(w0test,min(risk(b,population=False) for b in pool))
-    best_pop = min(w0,min(map(risk,pool)))
+    test_scores,_ = _grid_risks(x[test],y[test],pool,shifts)
+    best = min(w0test,risk(pool[test_scores.argmin()],population=False))
+    best_pop = oracle = None
+    if synth:
+        errors = np.tile(-truth,(len(pool),1))
+        errors[:,idx] += pool[:,1:]
+        variance = .45**2+(1/3-cov)*np.sum(errors**2,axis=1)+cov*errors.sum(axis=1)**2
+        endpoint = (pool[:,0]+shifts)**2 + variance
+        worst = np.maximum(endpoint,pool[:,0]**2+variance)
+        # Re-evaluate the extremizers with the same arithmetic as reported
+        # risks, including Vanilla to preserve the ordering at exact ties.
+        best_pop = min(w0,risk(van),risk(pool[worst.argmin()]))
+        oracle = min(best_pop,risk(pool[endpoint.argmin()],endpoint=True)),best_pop
+    refs = reference_diagnostics(pool,b0,van,minimax,partial(risk,population=False),
+                                 risk if synth else None,oracle=oracle)
+
     @lru_cache(None)
     def stream_id(start,n):
         return fingerprint(x[start:start+n],y[start:start+n])
@@ -300,12 +350,15 @@ def one(spec, *, seed=SEED, splits=SPLITS):
         w = risk(out)
         unsafe = bool(w >= 1.01*w0)
         vanilla_arm = method.startswith("Vanilla-") or method in ("Nominal","Minimax")
-        count = more.get("split_queue",1 if vanilla_arm else len(qs))
+        cert_queue = more["split_queue"] if block=="split" else len(queues[n])
+        count = 1 if vanilla_arm else cert_queue
         start = NT+TOTAL-n if block=="split" else val.stop
-        cid = candidate_id(b) if count and (block!="family" or ok) else None
+        cid = candidate_id(b) if count and (not block.startswith("family") or ok) else None
+        test_w = risk(out,population=False)
         row = dict(**common,block=block,method=method,n=n,error=int(ok and unsafe) if bad is None else int(bad),
-                   W=risk(out,population=False),population_W=w if synth else None,
-                   recovery=100*(w0test-risk(out,population=False))/(w0test-best) if w0test-best>1e-10 else None,
+                   W=test_w,population_W=w if synth else None,
+                   candidate_W=test_w if ok else risk(b,population=False),cert_queue=cert_queue,
+                   recovery=100*(w0test-test_w)/(w0test-best) if w0test-best>1e-10 else None,
                    pop_recovery=100*(w0-w)/(w0-best_pop) if synth and w0-best_pop>1e-10 else None,
                    reference_test=w0test,
                    valid=100*int(ok and not unsafe),approved=100*int(ok),labels=spent,
@@ -319,138 +372,157 @@ def one(spec, *, seed=SEED, splits=SPLITS):
                     r = risk(b0,factor,code)
                     rows.append(dict(**common,block="state",method=method,group=code,
                                      scale=factor,W=a,error=int(ok and a>=1.01*r),reference=r))
-    emit("main","Nominal",nom,True,0)
-    refs = reference_diagnostics(pool,b0,van,minimax,partial(risk,population=False),
-                                 risk if synth else None,partial(risk,endpoint=True) if synth else None)
-    emit("main","Minimax",van,True,0,**refs)
     stream = slice(val.stop,val.stop+nmax)
     xv,yv = x[stream],y[stream]
     vvals = score_cover(vanilla,xv,yv,4)
     vstd = score_profile(x[val]@van-y[val],float(vanilla._dd),
                          x[val]@b0-y[val],0.,float(EPS))[1]
     van_sd = max(vstd/float(vanilla.U),1e-12)
-    _,vp = CoverAccount.replay(design(N),vvals[:,:,:N],proxy_sd=van_sd)
-    for j in (0,2):
-        hit = first(vp[j]>=20)
-        emit("main","Vanilla-"+MODES[j],van,bool(hit),hit or N,U=float(vanilla.U),
-             proxy_sd=van_sd,cap=.5)
+    cache = {}
 
-    b = np.array(qs[0].proposal.coefficients) if qs else b0
-    diagnostic = {}
-    cells = cert_sd = None
-    if qs:
-        q = qs[0]
-        cert_sd = max(q.score_std/float(q.model.U),1e-12)
-        diagnostic = dict(U=float(q.model.U),D=float(q.D),tau=float(q.tau),required=q.n_req,gap=q.gap,
-                          safe=int(risk(b)<1.01*w0))
-        cells = score_cover(q.model,xv,yv,4)
-        checks = location_tests(xv[:N]@b0-yv[:N],[xv[:N]@(b-b0)+t for t in (0,b@g@b)])
-    else:
-        checks = {"Student":False,"Triple":False,"Huber":False}
-    for k1,ok in checks.items():
-        emit("main",k1,b,ok,N if qs else 0)
-    for n in BUDGET if extended else [N]:
+    def cover(q,n):
+        key = q.proposal.coefficients
+        if key not in cache:
+            cache[key] = score_cover(q.model,xv,yv,4)
+        return cache[key][:,:,:n]
+
+    for n in budgets:
+        report = n==N or name in PUBLIC_4K
+        block = "main" if n==N else "main_4k"
+        qs = queues[n]
+        plan = design(n)
+        _,vp = CoverAccount.replay(plan,vvals[:,:,:n],proxy_sd=van_sd)
+        if report:
+            emit(block,"Nominal",nom,True,0,n)
+            emit(block,"Minimax",van,True,0,n,**refs)
+            for j in (0,2):
+                hit = first(vp[j]>=20)
+                emit(block,"Vanilla-"+MODES[j],van,bool(hit),hit or n,n,U=float(vanilla.U),
+                     proxy_sd=van_sd,cap=float(CAP))
+
+        b = np.array(qs[0].proposal.coefficients) if qs else b0
+        diagnostic = {}
+        cells = cert_sd = peak = None
         if qs:
-            paths = CoverAccount.replay(design(n),cells[:,:,:n],proxy_sd=cert_sd,enclosures=n==N)
-            current,peak = paths[:2]
-            if n==N:
-                primary = paths
+            q = qs[0]
+            cert_sd = _proxy_sd(q)
+            diagnostic = dict(U=float(q.model.U),D=float(q.D),tau=float(q.tau),required=q.n_req,
+                              n_eff=q.n_eff,gap=q.gap,safe=int(risk(b)<1.01*w0))
+            cells = cover(q,n)
+            primary = CoverAccount.replay(plan,cells,proxy_sd=cert_sd,enclosures=report)
+            peak = primary[1]
+        if report:
+            checks = (location_tests(xv[:n]@b0-yv[:n],[xv[:n]@(b-b0)+t for t in (0,b@g@b)])
+                      if qs else {"Student":False,"Triple":False,"Huber":False})
+            for method,ok in checks.items():
+                emit(block,method,b,ok,n if qs else 0,n)
         for j,method in enumerate(MODES):
             hit = first(peak[j]>=20) if qs else None
-            for block in (["main"] if n==N else [])+(["power"] if extended else []):
-                emit(block,method,b,bool(hit),(hit or n) if qs else 0,n,proxy_sd=cert_sd,
-                     cap=.95 if method=="Naive-E" else .5,**diagnostic)
-    for parts in ([0,1,2,4,8,16] if synth else [0]):
-        hit,width = None,None
-        if qs:
-            bounds = score_cover(q.model,xv[:N],yv[:N],parts or 1,points=None if parts else [0,1])
-            _,p = CoverAccount.replay(design(N),bounds)
-            hit = first(p[0]>=20)
-            width = float(np.mean(bounds[:,1]-bounds[:,0])*float(q.model.U))
-        if not parts:
-            emit("main","Endpoint",b,bool(hit),(hit or N) if qs else 0)
-        if synth:
-            emit("parts","Segment",b,bool(hit),(hit or N) if qs else 0,parts=parts,width=width)
-    if synth:
-        # Independent core and non-core PSD contributions, embedded in an outer box.
-        if qs:
-            u = q.model._dd
-            a = q.model.candidate[1]**2/20
-            r = baseline[1]**2/20
-            rect = OffsetRectangle(q.model.candidate,baseline,EPS,lo,hi,(0,u+a),(0,r))
-            def rect_risk(t,s):
-                return (risk(b,0) - b[0]**2 + (b[0]+s*float(u)+t*float(a))**2
-                        -1.01*(w0-b0[0]**2+(b0[0]+t*float(r))**2))
-            worst = -np.inf
-            for s in (0,1):
-                A = float(a*a-(1+EPS)*r*r)
-                B = rect_risk(1,s)-rect_risk(0,s)-A
-                ts = [0,1]+([-B/(2*A)] if A<0 and 0<B<-2*A else [])
-                worst = max(worst,max(rect_risk(t,s) for t in ts))
-        for parts in (1,2,4,8):
-            if qs:
-                z = score_cover(rect,xv[:N],yv[:N],parts)
-                hit = first(CoverAccount.replay(design(N),z)[1][0]>=20)
-                width = float(np.mean(z[:,1]-z[:,0])*float(rect.U))
-            rows.append(dict(**common,block="parts",n=N,method="Rectangle",parts=parts,
-                             width=width if qs else None,error=int(bool(hit) and worst>=0),
-                             approved=100*int(bool(hit)),labels=(hit or N) if qs else 0))
+            for target in ([block] if report else [])+(["power"] if extended else []):
+                emit(target,method,b,bool(hit),(hit or n) if qs else 0,n,
+                     proxy_sd=cert_sd,cap=float(CAP),**diagnostic)
+        for prefix,coef,values,sd,U,peaks in (("",b,cells,cert_sd,diagnostic.get("U"),peak),
+                                              ("Vanilla-",van,vvals,van_sd,float(vanilla.U),vp)):
+            for cap,method,ok,spent in matched_arms(n,values,sd,native_peaks=peaks):
+                emit("fair",prefix+method,coef,ok,spent,n,U=U,cap=cap,proxy_sd=sd)
+                if extended and n>=2000 and method in ("ONS-Raw","EB-Raw","Naive-E"):
+                    rows.append(dict(rows[-1],block="matched"))
+
+        if report or (extended and n==4000):
+            for parts in ([0,1,2,4,8,16] if synth else [0]):
+                hit = width = None
+                if qs:
+                    if parts==4:
+                        bounds = cells
+                        hit = first(peak[0]>=20)
+                    else:
+                        bounds = score_cover(q.model,xv[:n],yv[:n],parts or 1,
+                                             points=None if parts else [0,1])
+                        _,p = CoverAccount.replay(plan,bounds,proxy_sd=cert_sd,ons_only=True)
+                        hit = first(p[0]>=20)
+                    width = float(np.mean(bounds[:,1]-bounds[:,0])*float(q.model.U))
+                if not parts and report:
+                    emit(block,"Endpoint",b,bool(hit),(hit or n) if qs else 0,n,
+                         proxy_sd=cert_sd,cap=float(CAP))
+                if synth:
+                    emit("parts","Segment",b,bool(hit),(hit or n) if qs else 0,n,
+                         parts=parts,width=width,proxy_sd=cert_sd,cap=float(CAP))
+
+            if synth:
+                # Embed two independent PSD shifts in an outer rectangle.
+                rect_sd = None
+                if qs:
+                    u = q.model._dd
+                    a = q.model.candidate[1]**2/20
+                    r = baseline[1]**2/20
+                    rect = OffsetRectangle(q.model.candidate,baseline,EPS,lo,hi,(0,u+a),(0,r))
+                    rv,rv0 = x[val]@b-y[val],x[val]@b0-y[val]
+                    # After centering the contrast is affine in both offsets.
+                    std = max(np.std((rv+i)**2-1.01*(rv0+j)**2)
+                              for i in (0.,float(u+a)) for j in (0.,float(r)))
+                    rect_sd = max(float(std)/float(rect.U),1e-12)
+
+                    def rect_risk(t,s):
+                        return (risk(b,0)-b[0]**2+(b[0]+s*float(u)+t*float(a))**2
+                                -1.01*(w0-b0[0]**2+(b0[0]+t*float(r))**2))
+                    worst = -np.inf
+                    for s in (0,1):
+                        A = float(a*a-(1+EPS)*r*r)
+                        B = rect_risk(1,s)-rect_risk(0,s)-A
+                        ts = [0,1]+([-B/(2*A)] if A<0 and 0<B<-2*A else [])
+                        worst = max(worst,max(rect_risk(t,s) for t in ts))
+                for parts in (1,2,4,8):
+                    hit = width = None
+                    if qs:
+                        z = score_cover(rect,xv[:n],yv[:n],parts)
+                        p = CoverAccount.replay(plan,z,proxy_sd=rect_sd,ons_only=True)[1]
+                        hit = first(p[0]>=20)
+                        width = float(np.mean(z[:,1]-z[:,0])*float(rect.U))
+                    rows.append(dict(**common,block="parts",n=n,method="Rectangle",parts=parts,
+                                     width=width,error=int(bool(hit) and worst>=0),
+                                     approved=100*int(bool(hit)),labels=(hit or n) if qs else 0,
+                                     cap=float(CAP),proxy_sd=rect_sd,queue=len(qs),
+                                     candidate_id=candidate_id(b) if qs else None,
+                                     stream_id=stream_id(val.stop,n)))
+
+        if report:
+            family_block = "family" if n==N else "family_4k"
+            queue_cells = [cover(alt,n) for alt in qs]
+            queue_sd = [_proxy_sd(alt) for alt in qs]
+            queue_paths = [primary] if qs else []
+            for bounds,sd in zip(queue_cells[1:],queue_sd[1:]):
+                queue_paths.append(CoverAccount.replay(plan,bounds,enclosures=True,proxy_sd=sd))
+            queue_ids = [candidate_id(q0.proposal.coefficients) for q0 in qs]
+            nulls = [i for i,q0 in enumerate(qs) if risk(np.array(q0.proposal.coefficients))>=1.01*w0]
+            for j in (0,1,2,4):
+                if qs:
+                    cs,ps,uc,up = (np.array([z[t][j] for z in queue_paths]) for t in range(4))
+                    def resolve(k,i,use_peaks,row=j):
+                        return resolve_family_value(plan,queue_cells[k],row,i,
+                                                    peaks=use_peaks,proxy_sd=queue_sd[k])
+                for method in PROCS:
+                    decisions,paid = (family(cs,ps,method,screens=(uc,up),resolve=resolve)
+                                      if qs else ((),0))
+                    approved = [qs[i].proposal for i in decisions]
+                    choice = np.array(min(approved,key=lambda a:a.score).coefficients) if approved else b0
+                    emit(family_block,method,choice,bool(approved),paid,n,
+                         bad=any(i in nulls for i in decisions),account=MODES[j],
+                         queue_ids=json.dumps(queue_ids),null_indices=json.dumps(nulls),
+                         rejected_indices=json.dumps(decisions),cap=float(CAP))
 
     for t,queue in split_qs:
         n = TOTAL-t
         stream2 = slice(NT+t,NT+TOTAL)
+        hit = sd = None
         if queue:
             m = queue[0].model
+            sd = _proxy_sd(queue[0])
             interval = score_cover(m,x[stream2],y[stream2],4)
-            hit = first(CoverAccount.replay(design(n),interval)[1][0]>=20)
-        else:
-            hit = None
+            p = CoverAccount.replay(design(n),interval,proxy_sd=sd,ons_only=True)[1]
+            hit = first(p[0]>=20)
         emit("split","ONS-Raw",np.array(m.candidate,float) if queue else b0,
-             bool(hit),(hit or n) if queue else 0,n,ratio=t/TOTAL,split_queue=len(queue))
-    queue_cells = [cells[:,:,:N]] if qs else []
-    queue_paths = [primary] if qs else []
-    for alt in qs[1:]:
-        queue_cells.append(score_cover(alt.model,xv[:N],yv[:N],4))
-        queue_paths.append(CoverAccount.replay(design(N),queue_cells[-1],enclosures=True,
-                            proxy_sd=max(alt.score_std/float(alt.model.U),1e-12)))
-    queue_ids = [candidate_id(q0.proposal.coefficients) for q0 in qs]
-    nulls = [i for i,q0 in enumerate(qs) if risk(np.array(q0.proposal.coefficients))>=1.01*w0]
-    for j in (0,1,2,4):
-        if qs:
-            cs,ps,uc,up = (np.array([z[t][j] for z in queue_paths]) for t in range(4))
-            def resolve(k,i,use_peaks,row=j):
-                return resolve_family_value(design(N),queue_cells[k],row,i,peaks=use_peaks)
-        for method in PROCS:
-            decisions,paid = family(cs,ps,method,screens=(uc,up),resolve=resolve) if qs else ((),0)
-            approved = [qs[i].proposal for i in decisions]
-            choice = np.array(min(approved,key=lambda a:a.score).coefficients) if approved else b0
-            bad = any(risk(np.array(a.coefficients))>=1.01*w0 for a in approved)
-            emit("family",method,choice,bool(approved),paid,bad=bad,account=MODES[j],
-                 queue_ids=json.dumps(queue_ids),null_indices=json.dumps(nulls),
-                 rejected_indices=json.dumps(decisions),cap=.5)
-    for n in BUDGET if extended else [N]:
-        for prefix,coef,cover,sd,U in (("",b,cells,cert_sd,diagnostic.get("U")),
-                                       ("Vanilla-",van,vvals,van_sd,float(vanilla.U))):
-            for cap,method,ok,spent in matched_arms(n,cover,sd):
-                emit("fair",prefix+method,coef,ok,spent,n,U=U,cap=cap,proxy_sd=sd)
-                if extended and n>=2000 and method in ("ONS-Raw","EB-Raw","Naive-E"):
-                    rows.append(dict(rows[-1],block="matched"))
-    if extended:
-        n = 4000
-        for method,model,grid in (("Segment",q.model if qs else None,(0,1,2,4,8,16)),
-                                  ("Rectangle",rect if qs else None,(1,2,4,8))):
-            for parts in grid:
-                if model is None:
-                    rows.append(dict(**common,block="parts",n=n,method=method,parts=parts,
-                                     width=None,error=0,approved=0,labels=0))
-                    continue
-                z = score_cover(model,xv[:n],yv[:n],parts or 1,points=None if parts else [0,1])
-                hit = first(CoverAccount.replay(design(n),z)[1][0]>=20)
-                unsafe = worst>=0 if method=="Rectangle" else risk(b)>=1.01*w0
-                rows.append(dict(**common,block="parts",n=n,method=method,parts=parts,
-                                 width=float(np.mean(z[:,1]-z[:,0])*float(model.U)),
-                                 error=int(bool(hit) and unsafe),
-                                 approved=100*int(bool(hit)),labels=hit or n))
+             bool(hit),(hit or n) if queue else 0,n,ratio=t/TOTAL,split_queue=len(queue),
+             proxy_sd=sd,cap=float(CAP))
     return rows
 
 
@@ -549,7 +621,9 @@ def run(args):
                 budgets=BUDGET,split_validation=args.splits,radii=RADII,penalties=GRID,noise=NOISE,
                 reps=reps,calibration=4096,scaling=32,jobs=len(jobs),workers=args.workers,
                 data=inputs,metadata=metadata,common_caps=[.5,.95],accounts=MODES,
-                reference_diagnostics=True,
+                reference_diagnostics=True,native_cap=float(CAP),kappa=KAPPA,m0=16,
+                public_4k=PUBLIC_4K,public_budgets=PUBLIC_BUDGETS,
+                public_clipping=dict(q=[0.,1.],expansion=.05),supports=255,
                 packages={k:version(k) for k in ("numpy","scipy","numba","llvmlite","pandas","matplotlib")},
                 sources={p.relative_to(ROOT).as_posix():digest(p) for p in sources},
                 versions=[platform.python_version(),np.__version__,scipy.__version__,numba.__version__])
@@ -579,7 +653,7 @@ def run(args):
                 if writer is None:
                     keys = sorted(set().union(*(r.keys() for r in batch)))
                     if name=="trials":
-                        keys = sorted(set(keys)|set("account scale group ratio split_queue parts width safe gap required U D tau".split()))
+                        keys = sorted(set(keys)|set("account scale group ratio split_queue parts width safe gap required U D tau n_eff proxy_sd cap cert_queue candidate_W".split()))
                     writer = csv.DictWriter(f,keys)
                     writer.writeheader()
                 writer.writerows(batch)

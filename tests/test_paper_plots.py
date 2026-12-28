@@ -136,8 +136,51 @@ def test_power_legend_only_merges_equal_histories(tmp_path):
     assert any("Historical (both)" in label for label in fig.text)
     next(row for row in rows if row["method"] == "Historical-Raw")["labels_mean"] = 1
     write_csv(tmp_path / "power.csv", rows)
-    with pytest.raises(ValueError, match="Historical"):
-        plot["power"](plot["Summaries"](tmp_path))
+    fig = plot["power"](plot["Summaries"](tmp_path))
+    assert any("Historical (raw)" in label for label in fig.text)
+    assert any("Historical (clip)" in label for label in fig.text)
+    assert not any("Historical (both)" in label for label in fig.text)
+
+
+def revised_selection(folder):
+    trials, strata = hcc_rows()
+    for row in trials:
+        row["cap"] = .95
+        if row["method"].startswith("Vanilla-"):
+            row["queue"] = 1
+    write_csv(folder / "trials.csv", trials)
+    write_csv(folder / "strata.csv", strata)
+    records = []
+    for dataset in ("hcc","credit","acs","synthetic"):
+        for n in ([2000] if dataset=="hcc" else [2000,4000]):
+            noises = ["observed"]
+            if dataset=="synthetic":
+                noises = plot["NOISES"] + (["t2.2","t5","Pareto"] if n==2000 else [])
+            for noise in noises:
+                for method, mu, se in zip(plot["SELECT"], [15,3], [5,1]):
+                    records.append(dict(dataset=dataset, n=n, d=20, method=method, noise=noise,
+                                        cap=.95, U_mean=mu if dataset=="hcc" else 1200, U_sem=se,
+                                        recovery_mean=-25 if dataset=="acs" else 98, recovery_sem=7))
+    write_csv(folder / "selection_pairs.csv", records)
+    write_csv(folder / "budget.csv", [
+        dict(method="ONS-Raw", noise=noise, ratio=r, recovery_mean=95, recovery_sem=4)
+        for noise in plot["NOISES"] for r in plot["GRIDS"]["budget"]
+    ])
+    return records
+
+
+def test_both_public_budgets_and_negative_gains_fit_the_axes(tmp_path):
+    rows = revised_selection(tmp_path)
+    source = plot["Summaries"](tmp_path)
+    bounds = plot["hcc_bounds"](tmp_path / "trials.csv", source)
+    fig = plot["selection"](source, bounds)
+    assert all(any(f"{ds} (4k)" in label for label in fig.text) for ds in ("Credit","ACS","Synthetic"))
+    ticks = plot["linear_axis"]([(-25,7),(98,7)])
+    assert ticks[0] <= -32 and ticks[-1] >= 105
+    rows[-1]["cap"] = .5
+    write_csv(tmp_path / "selection_pairs.csv", rows)
+    with pytest.raises(ValueError,match="selection comparison"):
+        plot["selection"](plot["Summaries"](tmp_path),bounds)
 
 
 def test_resolution_keeps_the_budget_specific_setting_counts(tmp_path):

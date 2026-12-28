@@ -36,7 +36,7 @@ Q_NORMAL = ndtri(1 - np.array(ALPHAS))
 Q_T = stdtrit(N_VER - 1, 1 - np.array(ALPHAS))
 EPS = .01
 SIGMA = 1.2
-DESIGN = Design(N_VER, N_VER // 2, F(1, 20), F(1, 5), digits=16)
+DESIGN = Design(N_VER, N_VER // 2, F(1, 20), F(1, 5), c=F(19, 20), digits=16)
 ZERO = ((0, 0), (0, 0))
 END = ((0, 0), (0, 20000))
 
@@ -145,7 +145,7 @@ def _location(rep, noise, seed=SEED):
     model = _model(a, False)
     val = y[VAL] - (1 + x0[VAL])
     val_score = (val + shift) ** 2 - (1 + EPS) * val ** 2
-    proxy = max(1e-12, float(val_score.std(ddof=1)) / float(model.U))
+    proxy = max(1e-12, float(val_score.std()) / float(model.U))
     residual = y[VER] - (1 + x0[VER])
     z = (residual + shift) ** 2 - (1 + EPS) * residual ** 2
     triple = _triple(residual)
@@ -190,9 +190,14 @@ def _segment(rep, noise, seed=SEED):
     # has mean zero and second moment 1/3. Only the interior is unsafe.
     theta = (a - 1) ** 2 - EPS * .4 ** 2 - (1 + EPS) * .01 ** 2 / 3
     loss = float(np.mean((a - y[TEST]) ** 2))
+    # Both tests use the same validation-only scale and first stake.
+    loss_val = (a - y[VAL]) ** 2
+    baseline = .01 * x0[VAL] - y[VAL]
+    proxy = max(1e-12, *(float((loss_val - (1 + EPS) * (baseline + shift) ** 2).std())
+                         / float(model.U) for shift in (0, 2)))
     decisions = {
-        "Endpoint-Only": _accounts(model, x0, y, 1, points=(0, 1))[0],
-        "Continuum-ONS": _accounts(model, x0, y, 4)[0],
+        "Endpoint-Only": _accounts(model, x0, y, 1, points=(0, 1), proxy_sd=proxy)[0],
+        "Continuum-ONS": _accounts(model, x0, y, 4, proxy_sd=proxy)[0],
     }
     for method, approvals in decisions.items():
         for alpha, ok in zip(ALPHAS, approvals):

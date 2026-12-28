@@ -10,7 +10,9 @@ import pytest
 from strategic_rc.power import sufficient_budget
 from strategic_rc.preprocessing import LockedClip
 from strategic_rc.search import RidgePath
-from strategic_rc.selection import certifiable_candidates, select_certifiable_segment
+from strategic_rc.selection import (
+    _box_lower_bound, certifiable_candidates, rank_for_budget, select_certifiable_segment,
+)
 
 
 def test_training_lock_is_immutable_and_applies_before_the_strategic_shift():
@@ -135,3 +137,48 @@ def test_reject_invalid_radius(tau):
 def test_reject_invalid_search_without_silent_abstention(change):
     with pytest.raises(ValueError):
         certifiable_candidates(taus=[1], **simple(**change))
+
+
+def test_budget_switches_risk_order_with_locked_winners():
+    opts = simple(taus=[60, 100], c=F(19, 20))
+    low, high = certifiable_candidates(**opts)
+    assert high.proposal.score < low.proposal.score
+    for w in (low, high):
+        proxy = np.log(100.) * max(float(w.model.U) / (.95*w.gap), 2*(w.score_rms/w.gap)**2)
+        assert w.n_eff == pytest.approx(proxy)
+        assert w.n_eff < w.n_req
+    threshold = int(np.ceil(high.n_eff / .85))
+    for budget, want in [(1, low), (threshold-1, low), (threshold, high)]:
+        assert certifiable_candidates(budget=budget, **opts)[0] == want
+        assert rank_for_budget([high, low], np.int64(budget))[0] == want
+
+
+@pytest.mark.parametrize("budget", [0, -2, True, .5, "100", np.nan])
+def test_budget_validation_even_on_empty_queue(budget):
+    with pytest.raises(ValueError, match="budget"):
+        certifiable_candidates(taus=[0], budget=budget, **simple())
+
+
+def test_shared_grid_rechecks_exact_radius_after_inclusive_screen():
+    opts = simple()
+    train = RidgePath(opts["train_x"], opts["train_y"])
+    pool = train.grid(opts["subsets"], opts["penalties"])
+    scores = (pool[:, 0]-1)**2
+    for tau in (F(100) - F(1, 2**100), F(100)):
+        choices = certifiable_candidates(taus=[tau], _grid=(pool, scores), **opts)
+        assert choices[0].D <= tau
+        assert choices[0].proposal.penalty == (0 if tau == 100 else 1)
+
+
+def test_box_screen_is_conservative_against_all_vertices():
+    lo = tuple(map(F, (1., -.1, -3., .4)))
+    hi = tuple(map(F, (1., .7, -.8, .9)))
+    b0 = tuple(map(F, (.78, .05, -.34, .08)))
+    vertices = list(product(*zip(lo, hi)))
+    grid = np.array(list(product([-.7, -.1, 0., .08, .7], repeat=4)))
+    lower = _box_lower_bound(grid, b0, lo, hi)
+    for row, bound in zip(grid, lower):
+        diff = [F(b)-v for b, v in zip(row, b0)]
+        maximum = max(abs(sum(v*x for v,x in zip(diff, corner))) for corner in vertices)
+        assert F(bound) <= maximum
+        assert float(bound) == pytest.approx(float(maximum), abs=1e-14)

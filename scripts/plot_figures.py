@@ -13,7 +13,7 @@ import argparse
 import csv
 from hashlib import sha256
 import json
-from math import isclose, isfinite, log, log10, sqrt
+from math import ceil, floor, isclose, isfinite, log, log10, sqrt
 from pathlib import Path
 from statistics import mean, stdev
 import subprocess
@@ -94,6 +94,8 @@ class Summaries:
 def hcc_bounds(trials, summaries):
     """Match HCC splits before computing bounds. Keep separate gain denominators."""
     receipt = trials.with_name("receipt.json")
+    revised = (summaries.folder / "selection_pairs.csv").is_file()
+    cap = .95 if revised else .5
     if receipt.is_file():
         expected = json.loads(receipt.read_text("utf8"))["sha256"]["trials.csv"]
         digest = sha256()
@@ -115,7 +117,8 @@ def hcc_bounds(trials, summaries):
             if (
                 row["noise"] != "observed"
                 or float(row["n"]) != 2000
-                or ("cap" in row and float(row["cap"]) != 0.5)
+                or ("cap" in row and float(row["cap"]) != cap)
+                or (revised and ("cap" not in row or (method == SELECT[0] and int(row["queue"]) != 1)))
                 or int(row["queue"]) not in range(5)
                 or ("stream_id" in row and not row["stream_id"])
             ):
@@ -133,7 +136,7 @@ def hcc_bounds(trials, summaries):
     if not vanilla or vanilla.keys() != cert.keys() or set(vanilla) != set(range(len(vanilla))):
         raise ValueError("incomplete HCC split roster")
     for i in vanilla:
-        for field in ("d", "queue", "reference_test", "best", "stream_id"):
+        for field in ("d", "reference_test", "best", "stream_id"):
             if vanilla[i].get(field) != cert[i].get(field):
                 raise ValueError(f"different HCC split data for {field}")
 
@@ -177,6 +180,20 @@ def scale(start, end, lo, hi, transform=lambda x: x):
 def hybrid(limit):
     """Linear below the positive threshold, log10 beyond it."""
     return lambda t: 0.7 * t / (0.9 * limit) if t <= limit else 0.7 / 0.9 + log10(t / limit)
+
+
+def linear_axis(estimates, intervals=4, include_zero=True):
+    """Choose ticks that include the outermost standard-error bars."""
+    lo = min(mu - se for mu, se in estimates)
+    hi = max(mu + se for mu, se in estimates)
+    if include_zero:
+        lo, hi = min(lo, 0.), max(hi, 0.)
+    if hi == lo:
+        hi += 1.
+    increment = (hi - lo) / intervals
+    unit = 10 ** floor(log10(increment))
+    step = next(s * unit for s in (1, 2, 2.5, 5, 10) if s * unit >= increment)
+    return [i * step for i in range(floor(lo / step), ceil(hi / step) + 1)]
 
 
 class Plot:
@@ -390,8 +407,17 @@ def power(source):
         "EB-Raw": (TEAL, "x", DASH, 1.25),
         "CompositeRaw": (PURPLE, "t", DOT, 1.4),
     }
-    # Overlay hollow circles and small crosses at the true budget coordinates.
-    # The two historical accounts have the same recorded outcomes.
+    # Merge the two historical legends only if every plotted point and SE agrees.
+    data = {
+        (noise, metric): {
+            method: source.series("power", "n", metric, method=method, noise=noise)
+            for method in [*specs, "Historical-Raw"]
+        }
+        for noise in NOISES for metric in ("approved", "labels")
+    }
+    same = all(series["Historical"] == series["Historical-Raw"] for series in data.values())
+    if not same:
+        specs["Historical-Raw"] = ("9B6A00", "D", DASH, 1.6)
     for j, noise in enumerate(NOISES):
         left = 34 + j * 153
         right = left + 138
@@ -411,78 +437,108 @@ def power(source):
                 else [(fy(1000 * i), str(i) + ("k" if i else "")) for i in (0, 4, 8)]
             )
             fig.axes(left, right, bot, top, xt, yt, j == 0)
-            tracks = {
-                m: source.series("power", "n", metric, method=m, noise=noise)
-                for m in [*specs, "Historical-Raw"]
-            }
-            if tracks["Historical"] != tracks["Historical-Raw"]:
-                raise ValueError("Historical outcomes differ")
+            tracks = data[noise, metric]
             for m, style in specs.items():
                 fig.curve(tracks[m], fx, fy, style)
     # Put the common x label below the shared middle column.
     fig.label(6.5, 105, r"Approval (\%)", 7.8, up=True)
     fig.label(6.5, 57, r"Labels used", 7.8, up=True)
     fig.label(256, 17, r"Verification budget")
-    for x, m, name in [
+    legend = [
         (29, "Naive-E", "Static (Naive-E)"),
         (123, "ONS-Raw", "ONS"),
         (186, "EB-Raw", "EB"),
         (238, "Historical", "Historical (both)"),
         (353, "CompositeRaw", "CompositeRaw"),
-    ]:
+    ] if same else [
+        (6, "Naive-E", "Static (Naive-E)"),
+        (91, "ONS-Raw", "ONS"),
+        (145, "EB-Raw", "EB"),
+        (189, "Historical", "Historical (clip)"),
+        (286, "Historical-Raw", "Historical (raw)"),
+        (383, "CompositeRaw", "CompositeRaw"),
+    ]
+    for x, m, name in legend:
         fig.key(x, 5.5, name, specs[m])
     return fig
+
+
+def selection_points(source, bounds):
+    """Equal-weight strata after pairing the selectors separately for each metric."""
+    revised = (source.folder / "selection_pairs.csv").is_file()
+    samples = [
+        ("HCC (2k)", "hcc", 2000),
+        ("Credit (2k)", "credit", 2000),
+        ("ACS (2k)", "acs", 2000),
+        ("Synthetic (2k)", "synthetic", 2000),
+        ("Synthetic (4k)" if revised else "4k exploratory", "synthetic", 4000),
+    ]
+    if revised:
+        samples.insert(3, ("ACS (4k)", "acs", 4000))
+        samples.insert(2, ("Credit (4k)", "credit", 4000))
+    estimates = {}
+    for j, (_, dataset, n) in enumerate(samples):
+        expected = {"observed"}
+        if dataset == "synthetic":
+            expected = set(NOISES) if n == 4000 else {*NOISES, "t2.2", "t5", "Pareto"}
+        for i, method in enumerate(SELECT):
+            keys = {"method": method, "dataset": dataset}
+            if dataset == "synthetic":
+                keys["d"] = 20
+            if revised:
+                sub = list(source.rows("selection_pairs", **keys, n=n, cap=.95))
+            elif n == 4000:
+                sub = list(source.rows("matched_pooled", method=method, cap=.5, n=n))
+                if len(sub) != 1:
+                    raise ValueError("incomplete matched comparison")
+            else:
+                sub = list(source.rows("strata", **keys))
+            if (revised or n == 2000) and (
+                len(sub) != len(expected) or {r["noise"] for r in sub} != expected
+            ):
+                raise ValueError(f"incomplete selection comparison for {method}, {dataset}, n={n}")
+            for variable in ("U", "recovery"):
+                parts = [estimate(row, variable) for row in sub]
+                mu = mean(u for u, _ in parts)
+                se = sqrt(sum(e**2 for _, e in parts)) / len(parts)
+                if dataset == "hcc" and variable == "U":
+                    if revised and not all(
+                        isclose(u, v, rel_tol=1e-9, abs_tol=1e-10)
+                        for u, v in zip((mu, se), bounds[method])
+                    ):
+                        raise ValueError("paired HCC bounds differ from the raw records")
+                    mu, se = bounds[method]
+                estimates[variable, j, i] = mu, se
+    return samples, estimates
 
 
 def selection(source, bounds):
     fig = Plot(136)
     methods = [(SLATE, "S", None, 2.0), (TEAL, "o", None, 1.9)]
-    samples = [
-        ("HCC (2k)", "hcc"),
-        ("Credit (2k)", "credit"),
-        ("ACS (2k)", "acs"),
-        ("Synthetic (2k)", "synthetic"),
-        ("4k exploratory", "extra"),
-    ]
+    samples, estimates = selection_points(source, bounds)
+    revised = len(samples) == 7
     for a, b, variable, title in [
         (61, 171, "U", r"(a) Score bound {\mdseries\itshape U}"),
         (194, 305, "recovery", r"(b) Gap closed (\%)"),
     ]:
         fig.title((a + b) / 2, title)
-        if variable == "U":
+        if revised:
+            labels = linear_axis([v for k, v in estimates.items() if k[0] == variable])
+            fx = scale(a + 4, b - 4, labels[0], labels[-1])
+        elif variable == "U":
             fx = scale(a + 4, b - 4, 0, 620)
             labels = [0, 200, 400, 600]
         else:
             fx = scale(a + 4, b - 4, 0, 130, hybrid(1))
             labels = [0, 1, 10, 100]
-        fig.band(a, 34.5, b, 52.0, "FFF4DE")
-        for j, (name, dataset) in enumerate(samples):
-            y = 114 - 17.7 * j
+        fig.band(a, 34.5, b, 47.3 if revised else 52., "FFF4DE")
+        for j, (name, _, _) in enumerate(samples):
+            y = 116 - 12.5 * j if revised else 114 - 17.7 * j
             if variable == "U":
                 fig.label(a - 4, y, name, 8.15, "r")
             fig.path([(a, y), (b, y)], GRID, 0.55)
-            for i, method in enumerate(SELECT):
-                if dataset == "hcc" and variable == "U":
-                    mu, se = bounds[method]
-                else:
-                    if dataset == "extra":
-                        sub = list(source.rows("matched_pooled", method=method, cap=0.5, n=4000))
-                    elif dataset == "synthetic":
-                        sub = list(source.rows("strata", method=method, dataset=dataset, d=20))
-                    else:
-                        sub = list(source.rows("strata", method=method, dataset=dataset))
-                    if len(sub) != (6 if dataset == "synthetic" else 1):
-                        raise ValueError((dataset, method))
-                    if dataset == "synthetic" and {r["noise"] for r in sub} != {
-                        *NOISES,
-                        "t2.2",
-                        "t5",
-                        "Pareto",
-                    }:
-                        raise ValueError("unexpected synthetic strata")
-                    estimates = [estimate(r, variable) for r in sub]
-                    mu = mean(u for u, _ in estimates)
-                    se = sqrt(sum(e**2 for _, e in estimates)) / len(estimates)
+            for i in range(2):
+                mu, se = estimates[variable, j, i]
                 t = y + 2.5 - 5 * i
                 x1, x2 = fx(mu - se), fx(mu + se)
                 if x2 - x1 > 0.25:
@@ -493,20 +549,27 @@ def selection(source, bounds):
         fig.path([(a, 34.5), (b, 34.5)])
         for k in labels:
             fig.path([(fx(k), 34.5), (fx(k), 32.5)])
-            fig.label(fx(k), 26.5, str(k), 8.1)
+            fig.label(fx(k), 26.5, f"{k:g}", 8.1)
     fig.key(105, 8, "Vanilla", methods[0])
     fig.key(184, 8, "Cert-SFS", methods[1])
     a, b = 345, 481
     fig.title((a + b) / 2, "(c) Budget split")
     fx = scale(a + 5, b - 5, 10, 70)
-    fy = scale(38.5, 117.5, 0, 70)
+    budget = {noise: source.series("budget", "ratio", "recovery", method="ONS-Raw", noise=noise)
+              for noise in NOISES}
+    if revised:
+        ticks = linear_axis([(mu, se) for seq in budget.values() for _, mu, se in seq])
+        fy = scale(38.5, 117.5, ticks[0], ticks[-1])
+    else:
+        ticks = (0, 20, 40, 60)
+        fy = scale(38.5, 117.5, 0, 70)
     fig.axes(
         a,
         b,
         34.5,
         122,
         [(fx(x), str(x)) for x in (10, 20, 35, 50, 70)],
-        [(fy(y), str(y)) for y in (0, 20, 40, 60)],
+        [(fy(y), f"{y:g}") for y in ticks],
     )
     fig.label(318, 78, r"Gap closed (\%)", up=True)
     fig.label((a + b) / 2, 16.5, r"Validation share (\%)")
@@ -515,8 +578,7 @@ def selection(source, bounds):
         ("t3", 373, (PURPLE, "S", DASH, 1.9), STUDENT),
         ("Lognormal", 409, (ORANGE, "t", MIX, 1.3), "Lognormal"),
     ]:
-        data = source.series("budget", "ratio", "recovery", method="ONS-Raw", noise=noise)
-        fig.curve(data, lambda v: fx(v * 100), fy, style)
+        fig.curve(budget[noise], lambda v: fx(v * 100), fy, style)
         fig.key(x, 5.5, name, style)
     return fig
 
@@ -526,12 +588,17 @@ def resolution(source):
     small, large, width = (TEAL, "o", "", 1.65), (ORANGE, "t", DASH, 1.85), (BLUE, "S", DOT, 1.8)
     direct, fast = (SLATE, "S", "", 2.6), (PURPLE, "o", DASH, 1.3)
     bot, top = 41, 131
+    widths = {m: source.series("resolution", "parts", "width", method=m, n=2000)
+              for m in ("Segment", "Rectangle")}
+    high = max(mu + se for vals in widths.values() for x, mu, se in vals if x)
+    width_ticks = [0, .1, .2] if high <= .22 else linear_axis([(high, 0)], intervals=3)
+    width_max = max(.22, width_ticks[-1])
     for i, (a, b, m) in enumerate([(32, 114, "Segment"), (126, 207, "Rectangle")]):
         fig.title((a + b) / 2, ("(a) " if i == 0 else "(b) ") + m)
         levels = [0, 1, 2, 4, 8, 16] if i == 0 else [1, 2, 4, 8]
         fx = scale(a + 4, b - 4, 0, len(levels) - 1)
         fy = scale(bot + 5, top - 5, 0, 100)
-        fw = scale(bot + 5, top - 5, 0, 0.22)
+        fw = scale(bot + 5, top - 5, 0, width_max)
         fig.axes(
             a,
             b,
@@ -543,10 +610,10 @@ def resolution(source):
         )
         fig.label((a + b) / 2, 22.5, "Parts per axis")
         fig.path([(b, bot), (b, top)], BLUE)
-        for z in (0, 0.1, 0.2):
+        for z in width_ticks:
             fig.path([(b, fw(z)), (b + 2, fw(z))], BLUE)
             if i:
-                fig.label(b + 4.5, fw(z), str(z), 8.1, "l")
+                fig.label(b + 4.5, fw(z), f"{z:g}", 8.1, "l")
         for budget, style in [(2000, small), (4000, large)]:
             vals = source.series("resolution", "parts", "approved", method=m, n=budget)
             if [k for k, _, _ in vals] != levels:
@@ -554,8 +621,7 @@ def resolution(source):
             if not i:
                 fig.curve(vals[:1], fx, fy, style)
             fig.curve([p for p in vals if p[0]], lambda x: fx(levels.index(x)), fy, style)
-        vals = source.series("resolution", "parts", "width", method=m, n=2000)
-        fig.curve([p for p in vals if p[0]], lambda x: fx(levels.index(x)), fw, width)
+        fig.curve([p for p in widths[m] if p[0]], lambda x: fx(levels.index(x)), fw, width)
     fig.label(6, 86, r"Approval (\%)", up=True)
     fig.label(229, 86, "Score width", up=True)
     fig.key(3, 7, "2k (18 settings)", small)
@@ -564,16 +630,26 @@ def resolution(source):
     for a, b, metric, title in [(264, 350, "ms", "(c) Runtime (ms)"), (389, 480, "W", "(d) Test MSE")]:
         fig.title((a + b) / 2, title)
         fx = scale(a + 5, b - 6, 20, 300, log)
+        values = {e: source.series("scaling", "d", metric, method=e) for e in ("Direct", "Schur")}
+        points = [(mu, se) for seq in values.values() for _, mu, se in seq]
+        low = min(mu - se for mu, se in points)
+        high = max(mu + se for mu, se in points)
         if metric == "ms":
-            fy = scale(bot + 4, top - 4, 5, 1000, log)
-            yt = [(fy(y), str(y)) for y in [10, 100, 1000]]
+            lo = 5 if low >= 5 else 10 ** floor(log10(low))
+            hi = max(1000, 10 ** ceil(log10(high)))
+            fy = scale(bot + 4, top - 4, lo, hi, log)
+            yt = [(fy(10**i), f"{10**i:g}") for i in range(ceil(log10(lo)), ceil(log10(hi)) + 1)]
+        elif low < .275 or high > .41:
+            ticks = linear_axis(points, include_zero=False)
+            fy = scale(bot + 4, top - 4, ticks[0], ticks[-1])
+            yt = [(fy(y), f"{y:.3f}") for y in ticks]
         else:
             fy = scale(bot + 4, top - 4, 0.275, 0.41)
             yt = [(fy(y), f"{y:.3f}") for y in [0.275, 0.300, 0.325, 0.350, 0.375, 0.400]]
         fig.axes(a, b, bot, top, [(fx(k), str(k)) for k in [20, 50, 150, 300]], yt)
         fig.label((a + b) / 2, 22.5, r"Dimension \textit{d}")
         for engine, style in [("Direct", direct), ("Schur", fast)]:
-            fig.curve(source.series("scaling", "d", metric, method=engine), fx, fy, style)
+            fig.curve(values[engine], fx, fy, style)
     fig.key(290, 7, "Direct", direct)
     fig.key(365, 7, "Schur + direct", fast)
     return fig

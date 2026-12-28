@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from fractions import Fraction
 from functools import lru_cache
 from itertools import groupby
-from math import isfinite
+from math import isfinite, log
+from numbers import Integral
 
 import numpy as np
 
@@ -121,6 +122,48 @@ class CertifiableSelection(Selection):
     score_std: float
     score_rms: float
     n_req: float
+    n_eff: float
+
+
+KAPPA = .85
+
+
+def rank_for_budget(choices, budget):
+    """Rank validation winners for a fixed horizon before observing its stream."""
+    if budget is not None and (isinstance(budget, bool) or
+                               not isinstance(budget, Integral) or budget < 1):
+        raise ValueError("budget must be a positive integer or None")
+
+    def key(w):
+        if budget is not None and w.n_eff <= KAPPA * budget:
+            return 0, w.proposal.score, w.n_eff, w.tau
+        return 1, w.n_eff, w.proposal.score, w.tau
+
+    return tuple(sorted(choices, key=key))
+
+
+def _box_lower_bound(fits, b0, lo, hi):
+    """Directed lower bound for max_box |x @ (b - b0)|, at zero shift.
+
+    All operands here must be stored binary64. A rounded-up radius and
+    downward rounding at every stage keep exact boundary ties in the pool.
+    """
+    if any(Fraction(float(v)) != v for row in (b0, lo, hi) for v in row):
+        return np.zeros(len(fits))
+    diff = fits - np.array(b0, float)
+    lower = np.nextafter(diff, -np.inf)
+    upper = np.nextafter(diff, np.inf)
+
+    def support(left, right):
+        v = np.zeros(len(fits))
+        for i, (a, b) in enumerate(zip(map(float, lo), map(float, hi))):
+            low = a * (left if a >= 0 else right)[:, i]
+            high = b * (left if b >= 0 else right)[:, i]
+            term = np.nextafter(np.maximum(low, high), -np.inf)
+            v = np.nextafter(v + term, -np.inf)
+        return v
+
+    return np.maximum(support(lower, upper), support(-upper, -lower))
 
 
 class _RadiusPath(RidgePath):
@@ -168,7 +211,7 @@ def _score_profile(r, slope, r0, slope0, eps):
 def certifiable_candidates(
     train_x, train_y, validation_x, validation_y, *, subsets, penalties,
     baseline, epsilon, lower, upper, start, end, taus,
-    alpha=0.05, beta=0.2, c=0.5, rho=0.5,
+    alpha=0.05, beta=0.2, c=0.5, rho=0.5, budget: int | None = None, _grid=None,
 ):
     """Select the least worst-risk feasible fit per radius, then rank by budget.
 
@@ -178,9 +221,11 @@ def certifiable_candidates(
     screen. paired_gap uses the same t on both models, including any
     interior maximizer. They coincide for a cost-invariant reference.
 
-    n_req applies the historical p=2 formula to the validation RMS, not
-    the centered standard deviation. It is a ranking proxy, with no
-    guarantee for the unknown population, multiplicity or numerical error.
+    n_eff uses the raw validation RMS and the gap to screen for the
+    specified horizon. n_req records the historical p=2 sufficient-budget
+    formula evaluated on the same proxy quantities. Neither estimates
+    a guaranteed sample size. _grid is the worker's shared training fit
+    and validation-score cache, ordered by subset and then penalty.
     At D=0 the theoretical U is zero and the operational model uses U=1.
     Empty results mean abstention. No verification rows enter this search.
     """
@@ -239,24 +284,50 @@ def certifiable_candidates(
         risk = max(np.mean((r + float(offset))**2) for offset in (u, v))
         return max(abs(left), abs(right)), float(risk), float(reference - risk), b, u, v
 
-    # Reuse direct fits and exact constraints across the locked radius grid.
-    winners = {}
-    for tau in radii:
+    def direct_winner(tau):
         def constraint(b):
             D, _, gap, *_ = metrics(tuple(map(float, b)))
             return int(D > tau or gap <= 0)
 
         try:
-            proposal = path.select(choices, grid, lambda b: metrics(tuple(map(float, b)))[1],
-                                   constraint=constraint)
+            return path.select(choices, grid, lambda b: metrics(tuple(map(float, b)))[1],
+                               constraint=constraint)
         except ValueError as exc:
             if str(exc) != "no feasible proposal in candidate set":
                 raise
+            return None
+
+    if _grid is not None:
+        fits, scores = _grid
+        if (fits.shape != (len(grid)*len(choices), d) or scores.shape != (len(fits),)
+                or not np.isfinite(fits).all() or not np.isfinite(scores).all()
+                or choices != tuple(sorted(choices)) or grid != tuple(sorted(grid))):
+            raise ValueError("invalid shared grid")
+        order = np.argsort(scores, kind="stable")
+        order = order[scores[order] < reference]
+        bound = (_box_lower_bound(fits, b0, lo, hi) if not sparse[0]
+                 else np.zeros(len(fits)))[order]
+
+        def cached_winner(tau):
+            for j in order[bound <= np.nextafter(float(tau), np.inf)]:
+                coefs = tuple(fits[j].tolist())
+                D, *_ = metrics(coefs)
+                if D <= tau:
+                    a, p = divmod(int(j), len(grid))
+                    return Proposal(choices[a], grid[p], coefs, float(scores[j]))
+            return None
+
+    winners = {}
+    for tau in radii:
+        proposal = direct_winner(tau) if _grid is None else cached_winner(tau)
+        if proposal is None:
             continue
         coefs = proposal.coefficients
         if coefs in winners:
             continue
         D, _, gap, b, u, v = metrics(coefs)
+        if _grid is not None:
+            gap = float(reference - proposal.score)
         model = ExactSegment(b, b0, eps, lo, hi, start, end)
         U = (1 + eps) * D**2 / eps
         if D > tau or gap <= 0 or (U or 1) != model.U:
@@ -266,10 +337,12 @@ def certifiable_candidates(
         )
         need = sufficient_budget(alpha=alpha, beta=beta, U=model.U, c=c, p=2,
                                  sigma=max(gap, rms), delta=gap, rho=rho)
+        log_cost = -log(float(alpha)) - log(float(beta))
+        effective = log_cost * max(float(model.U) / (float(c) * gap), 2 * (rms / gap)**2)
         winners[coefs] = CertifiableSelection(
-            proposal, model, tau, D, U, gap, paired, std, rms, float(need)
+            proposal, model, tau, D, U, gap, paired, std, rms, float(need), effective
         )
-    return tuple(sorted(winners.values(), key=lambda w: (w.n_req, w.proposal.score, w.tau)))
+    return rank_for_budget(winners.values(), budget)
 
 
 def select_certifiable_segment(train_x, train_y, validation_x, validation_y, *, tau, **kwargs):

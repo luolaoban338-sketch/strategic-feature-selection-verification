@@ -1,4 +1,4 @@
-"""Read-only checks for the 21-page Stage II edition. Manuscript inputs stay local."""
+"""Read-only checks for the 21-page Stage II.1 edition. Manuscript inputs stay local."""
 import argparse
 import csv
 import hashlib
@@ -110,9 +110,25 @@ def check_tables(pages, summaries, paired):
     short = ("Minimax", "Naive-E", "ONS-Raw")
     procedures = ("fixed_sequence", "fallback", "holm", "e_holm")
     header = "Set Rule Err. Test W ↓ Gain ↑ Valid Paid"
-    count = check_block(pages[8], 1, header, comparison_rows(base, DATASETS, short))
-    count += check_block(pages[8], 2, header,
-                         comparison_rows(family, DATASETS, procedures, ("ONS-Raw",)))
+    longer = index(summaries / "table1_4k.csv", "dataset", "method")
+    extended = index(summaries / "table2_4k.csv", "dataset", "account", "method")
+    require({d for d, _ in longer} == {d for d, _, _ in extended} == {"credit", "acs"},
+            "Wrong public comparison groups")
+    main_rows, family_rows = [], []
+    for ds in DATASETS:
+        for n in ((2000, 4000) if ds in ("credit", "acs") else (2000,)):
+            records, queues = (base, family) if n == 2000 else (longer, extended)
+            rows = comparison_rows(records, [ds], short)
+            ds_name, first = rows[0][0].split(" ", 1)
+            label = f"{ds_name} {n:,}"
+            rows[0] = label + " " + first, rows[0][1]
+            main_rows.extend(rows)
+            fields = [cell(queues[ds, "ONS-Raw", rule], field)
+                      for rule in procedures for field in ("error", "valid")]
+            family_rows.append((label, fields))
+    count = check_block(pages[8], 1, "Set n" + header[3:], main_rows)
+    count += check_block(pages[8], 2, "Set n Sequence Fallback Holm e-Holm" + " Err. Valid"*4,
+                         family_rows)
     for number, sets in [(6, DATASETS[:2]), (7, DATASETS[2:])]:
         count += check_block(pages[14 + number], number, header, comparison_rows(base, sets, METHODS))
     ns, cs = ("2000", "4000", "8000"), ("0.5", "0.95")
@@ -137,41 +153,94 @@ def check_tables(pages, summaries, paired):
                 values.append(cell(row, k, digits, paired=True))
             deltas.append(((c + " " if n == ns[0] else "") + f"{int(n):,}", values))
             parts = risk_terms(dec[n, c], float(row["W"]))
-            if c == cs[0] and n != ns[0]:
+            if c == cs[1] and n != ns[2]:
                 terms.extend(parts)
     count += check_block(pages[19], 5, "Cap Budget Approval Gain Test W Labels used", deltas)
     require(re.findall(r"[+-]\d+\.\d{5}\b", pages[20]) == terms, "Printed risk decomposition")
-    require(count == 960, "Total printed estimate and SE count")
+    require(count == 956, "Total printed estimate and SE count")
     hcc = base["hcc", "ONS-Raw"]
-    require(tuple(int(hcc[f + "_count"]) for f in ("W", "U", "recovery")) == (192, 184, 179),
+    require(tuple(int(hcc[f + "_count"]) for f in ("W", "U", "recovery")) == (192, 192, 191),
             "HCC denominators")
-    check_budget_text(pages[6], pooled, effects)
+    check_budget_text(pages, pooled, effects, base, longer)
     print(f"{count} estimates and SEs checked by row and column, six risk decompositions reconciled.")
 
 
-def check_budget_text(text, pooled, effects):
-    """Check quoted ONS rates, paired counts and the direction of the risk reversal."""
-    report = " ".join(text.replace("-\n", "").split())
-    a, b = "ONS-Raw", "Vanilla-ONS-Raw"
+def check_budget_text(pages, pooled, effects, base, longer):
+    """Recompute the paired statements quoted in the abstract and main results."""
+    report = {i: " ".join(t.replace("-\n", "").split()) for i, t in pages.items()}
+    a, b, cap = "ONS-Raw", "Vanilla-ONS-Raw", "0.95"
+    low, mid, high = (effects[a, b, n, cap] for n in ("2000", "4000", "8000"))
     for metric in ("approved", "recovery"):
-        values = [float(pooled[m, "4000", "0.5"][metric + "_mean"]) for m in (b, a)]
-        require(f"{values[0]:.1f}% to {values[1]:.1f}%" in report, f"Page 6 {metric}")
-    mid, high = (effects[a, b, n, "0.5"] for n in ("4000", "8000"))
-    savings = -float(high["labels"])
-    risks = [float(pooled[m, "8000", "0.5"]["W_mean"]) for m in (b, a)]
-    require(float(mid["W"]) < 0 < float(high["W"]) and savings > 0
-            and f"{savings:,.0f} labels" in report
-            and f"{risks[0]:.4f} to {risks[1]:.4f}" in report, "Page 6 label and risk comparison")
-    counts = [int(r[k]) for r, k in [(mid, "only_a"), (mid, "both"), (high, "both"), (high, "only_a")]]
-    pattern = r".{1,90}?".join(rf"\b{value}\b" for value in counts)
-    require(re.search(pattern, report), "Page 6 paired decisions")
+        values = [float(pooled[m, "2000", cap][metric + "_mean"]) for m in (b, a)]
+        phrase = f"{values[0]:.1f}% to {values[1]:.1f}%"
+        require(phrase in report[6], f"Page 6 {metric}")
+        if metric == "approved":
+            require(phrase in report[1], "Abstract approval rates")
+    savings = -float(mid["labels"])
+    risks = [float(pooled[m, "4000", cap]["W_mean"]) for m in (b, a)]
+    require(float(low["W"]) < 0 < float(mid["W"]) and savings > 0
+            and all(f"{savings:,.0f} labels" in report[i] for i in (1, 6))
+            and f"{risks[0]:.4f} to {risks[1]:.4f}" in report[6], "Budget comparison")
+    paired_risk = f"{float(mid['W']):.4f} (SE {float(mid['W_se']):.4f})"
+    require(paired_risk in report[6], "Paired risk and standard error")
+    require(int(low["only_b"]) == 2 and "Vanilla alone on two" in report[6]
+            and all(f"{int(r[k])} splits" in report[6] for r, k in
+                    [(low, "only_a"), (mid, "both"), (high, "both")]), "Paired decisions")
+    require(int(high["both"]) == 576 and all(float(high[k]) == 0 for k in
+            ("W", "approved", "recovery", "labels")), "Eight-thousand-label tie")
+    for table in (base, longer):
+        for ds in ("credit", "acs"):
+            for metric in (["valid", "recovery"] if ds == "credit" else ["valid"]):
+                value = float(table[ds, a][metric + "_mean"])
+                require(f"{value:.1f}%" in report[6], f"Quoted {ds} {metric}")
+
+
+def check_selection(pages, paired, summaries):
+    """Audit split identifiers, quoted diagnostics and paired budget differences."""
+    counts = index(paired / "selection_counts.csv", "n")
+    public = index(paired / "public_budget.csv", "dataset")
+    require(set(public) == {("credit",), ("acs",)} and len(counts) == 3, "Budget roster")
+    # The CSV writer may retain whole-valued floating point horizons.
+    keys = {float(n): row for (n,), row in counts.items()}
+    require(set(keys) == {2000, 4000, 8000}, "Synthetic horizons")
+    text = {i: " ".join(t.replace("-\n", "").split()) for i, t in pages.items()}
+    require(all(int(r["splits"]) == 576 for r in counts.values())
+            and int(keys[8000]["same"]) == 576, "Synthetic proposal identities")
+    within = [int(keys[n]["within"]) for n in (2000, 4000, 8000)]
+    require(f"from {within[0]} to {within[1]} and then to {within[2]}" in text[18]
+            and f"on {keys[4000]['same']} splits" in text[18], "Budget cutoff counts")
+    short, long = (index(summaries / name, "dataset", "method")
+                   for name in ("table1.csv", "table1_4k.csv"))
+    income = public["acs",]
+    require(f"{float(income['valid']):.1f} percentage points" in text[6]
+            and f"{float(income['recovery']):.1f}-point" in text[6],
+            "Income budget differences")
+    for (ds,), row in public.items():
+        require(int(row["splits"]) == int(row["eligible"]) == 192, "Public denominators")
+        for key in ("W", "valid", "recovery"):
+            delta = (float(long[ds, "ONS-Raw"][key + "_mean"])
+                     - float(short[ds, "ONS-Raw"][key + "_mean"]))
+            require(math.isclose(delta, float(row[key]), abs_tol=1e-9), (ds, key))
+        require(math.isclose(float(row["decisions"]) + float(row["fits"]),
+                             float(row["recovery"]), abs_tol=1e-9), "Public gain components")
+    for field in ("recovery", "recovery_se", "decisions", "fits"):
+        x, y = (f"{float(public[ds,][field]):.1f}" for ds in ("credit", "acs"))
+        if field == "recovery":
+            pattern = rf"{re.escape(x)} percentage points on credit .+? {re.escape(y)} on ACS"
+        elif field == "recovery_se":
+            pattern = rf"paired SE {re.escape(x)}\).+?paired SE {re.escape(y)}\)"
+        elif field == "decisions":
+            pattern = rf"{re.escape(x)} points on credit and {re.escape(y)} on ACS"
+        else:
+            pattern = rf"{re.escape(x)} and {re.escape(y)} points"
+        require(re.search(pattern, text[21]), f"Printed paired {field}")
+    print("Budget cutoffs, proposal identities and public paired effects reconciled.")
 
 
 def check_boundary(pages, summaries):
     path = summaries / "shift_null.csv"
     if not path.exists():
-        print("No shift_null.csv supplied. Equality counts were not checked.")
-        return
+        raise ValueError("Supply shift_null.csv for the equality audit")
     data = index(path, "noise", "v")
     for noise, label in [("Lognormal", "lognormal"), ("t2.2", "Student")]:
         row = data[noise, "0.1"]
@@ -276,7 +345,7 @@ def check(path, summaries, paired, figures, source=None):
                 require(link["page"] + 1 in (9, 10), link)
         urls = {link["uri"] for link in links if "uri" in link}
         require(len(urls) == 37 and all(u.startswith("https://") for u in urls), "External links")
-        require(len(internal) == 137, "Internal link count")
+        require(len(internal) == 133, "Internal link count for this edition")
         print(f"{len(internal)} resolved internal links, {len(urls)} distinct HTTPS URLs (offline).")
         destinations = {link.get("nameddest", "") for link in internal}
         require(len([key for key in destinations if key.startswith("cite.")]) == 36,
@@ -287,6 +356,7 @@ def check(path, summaries, paired, figures, source=None):
             print("No source directory supplied. TeX and log checks skipped.")
         check_lean(pages[16])
         check_tables(pages, summaries, paired)
+        check_selection(pages, paired, summaries)
         check_boundary(pages, summaries)
         check_figures(doc, figures, pymupdf)
 

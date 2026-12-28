@@ -66,6 +66,7 @@ def verify_evidence():
     linked = record["stage2_python_sha256"]
     require({"lean/replay_cases.py","scripts/run_benchmarks.py",
              "src/strategic_rc/stream_batch.py","src/strategic_rc/power.py",
+             "src/strategic_rc/evalues.py","scripts/summarize_stage2.py",
              "src/strategic_rc/multiple_test.py"} <= linked.keys(),"Missing Stage II records")
     for name,digest in linked.items():
         check(ROOT/name,digest)

@@ -178,8 +178,9 @@ theorem rounded_eb {D k V q c : ℝ} (hc : 0 ≤ c) (hq : 0 ≤ q)
   exact ⟨project_legal hc _, min_le_min le_rfl (max_le_max le_rfl h1)⟩
 
 /-- The denominator is positive even when all past residuals vanish. -/
-theorem eb_variance_positive {ι : Type*} (s : Finset ι) (res : ι → ℝ) :
-    0 < (1 + ∑ i ∈ s, (res i)^2) / ((s.card:ℝ)+1) := by
+theorem eb_variance_positive {ι : Type*} (s : Finset ι) (res : ι → ℝ)
+    {A₀ : ℝ} (hA : 0 < A₀) :
+    0 < (A₀ + ∑ i ∈ s, (res i)^2) / ((s.card:ℝ)+1) := by
   have h : 0 ≤ ∑ i ∈ s, (res i)^2 := Finset.sum_nonneg (fun _ _ => sq_nonneg _)
   positivity
 
@@ -237,26 +238,27 @@ theorem normalized_safe (clip : Bool) (m : ℕ) (a : ℕ → Ω → ℝ)
 
 /- The learner may use the clipped gradient on a raw path. The settlement
 choice and gradient choice are therefore two different parameters. -/
-def onsFraction (learn : Bool) (c η U : ℝ) (up down : ℝ → ℝ)
+def onsFraction (learn : Bool) (c η U a₀ A₀ : ℝ) (up down : ℝ → ℝ)
     (Z : ℕ → Ω → ℝ) (i : ℕ) (w : Ω) :=
-  (state (c/2, (1:ℝ))
+  (state (a₀, A₀)
     (fun _ z => ons learn c η up down z.1 z.2)
     (fun j v => Z j v / U) i w).1
 
 theorem ons_safe (clip learn : Bool) (m : ℕ) (η : ℝ) {up down : ℝ → ℝ}
+    (a₀ : Icc (0:ℝ) c) (A₀ : Ioi (0:ℝ))
     (hup : Measurable up) (hd : Measurable down)
     (ha : 0 < α) (hU : 0 < U) (hc : c ∈ Ico (0:ℝ) 1)
     (hz : ∀ i, Integrable (Z i) μ) (hm : ∀ i, Measurable[F (i+1)] (Z i))
     (hnull : ∀ i, ∀ᵐ w ∂μ, 0 ≤ (μ[Z i|F i]) w)
     (hu : ∀ i, ∀ᵐ w ∂μ, Z i w ≤ U) (E : Set Ω)
     (pass : E ⊆ {w | ∃ i, 1 ≤ α * book clip Z
-      (wager (onsFraction learn c η U up down Z) m c U) i w}) :
+      (wager (onsFraction learn c η U a₀.val A₀.val up down Z) m c U) i w}) :
     μ.real E ≤ α := by
   apply normalized_safe clip m _ ha hU hc hz hm hnull hu _ E pass
   intro i
   have hx (j) : Measurable[F (j+1)] (fun v => Z j v / U) :=
     (hm j).div measurable_const
-  exact (state_past (c/2, (1:ℝ))
+  exact (state_past (a₀.val, A₀.val)
     (fun _ z => ons learn c η up down z.1 z.2)
     (fun _ => ons_measurable learn c η hup hd) hx i).fst
 
@@ -265,22 +267,24 @@ prediction zero when i = 0, matching the explicit initial branch. -/
 def ebStep (i : ℕ) (z : (ℝ × ℝ) × ℝ) : ℝ × ℝ :=
   (z.1.1 + z.2, z.1.2 + (z.2 - z.1.1 / (i:ℝ))^2)
 
-theorem eb_residuals (i : ℕ) (z : (ℝ × ℝ) × ℝ) (hz : 1 ≤ z.1.2) :
-    1 ≤ (ebStep i z).2 :=
+theorem eb_residuals (i : ℕ) (z : (ℝ × ℝ) × ℝ) {A₀ : ℝ} (hz : A₀ ≤ z.1.2) :
+    A₀ ≤ (ebStep i z).2 :=
   hz.trans (le_add_of_nonneg_right (sq_nonneg _))
 
-def ebFraction (D k U : ℝ) (root : ℝ → ℝ)
+/-- A locked first action allows the same rounded starting stake as ONS. -/
+def ebFraction (D k U a₀ A₀ : ℝ) (root : ℝ → ℝ)
     (Z : ℕ → Ω → ℝ) (i : ℕ) (w : Ω) :=
-  let s := state ((0:ℝ),(1:ℝ)) ebStep (fun j v => Z j v / U) i w
-  root (2*D/(k*(s.2/(1+(i:ℝ)))))
+  let s := state ((0:ℝ), A₀) ebStep (fun j v => Z j v / U) i w
+  if i = 0 then a₀ else root (2*D/(k*(s.2/(1+(i:ℝ)))))
 
 theorem eb_safe (clip : Bool) (m : ℕ) (D k : ℝ) {root : ℝ → ℝ}
+    (a₀ : Icc (0:ℝ) c) (A₀ : Ioi (0:ℝ))
     (hr : Measurable root) (ha : 0 < α) (hU : 0 < U) (hc : c ∈ Ico (0:ℝ) 1)
     (hz : ∀ i, Integrable (Z i) μ) (hm : ∀ i, Measurable[F (i+1)] (Z i))
     (hnull : ∀ i, ∀ᵐ w ∂μ, 0 ≤ (μ[Z i|F i]) w)
     (hu : ∀ i, ∀ᵐ w ∂μ, Z i w ≤ U) (E : Set Ω)
     (pass : E ⊆ {w | ∃ i, 1 ≤ α * book clip Z
-      (wager (ebFraction D k U root Z) m c U) i w}) :
+      (wager (ebFraction D k U a₀.val A₀.val root Z) m c U) i w}) :
     μ.real E ≤ α := by
   apply normalized_safe clip m _ ha hU hc hz hm hnull hu _ E pass
   intro i
@@ -289,8 +293,13 @@ theorem eb_safe (clip : Bool) (m : ℕ) (D k : ℝ) {root : ℝ → ℝ}
   have he (j) : Measurable (ebStep j) := by
     unfold ebStep
     fun_prop
-  have hs := (state_past ((0:ℝ),(1:ℝ)) ebStep he hx i).snd
-  exact hr.comp (measurable_const.div (measurable_const.mul (hs.div measurable_const)))
+  have hs := (state_past ((0:ℝ),A₀.val) ebStep he hx i).snd
+  change Measurable[F i] (fun w => ebFraction D k U a₀.val A₀.val root Z i w)
+  by_cases hi : i = 0
+  · simp only [ebFraction, if_pos hi]
+    exact measurable_const
+  · simp only [ebFraction, if_neg hi]
+    exact hr.comp (measurable_const.div (measurable_const.mul (hs.div measurable_const)))
 
 /- Each look may use its own order. A true null can pass in a step-down
 procedure only after every threshold test before it has passed. -/

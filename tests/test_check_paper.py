@@ -81,3 +81,9 @@ def test_report_protects_inputs(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="invalid receipt"):
         runner.build(run, tmp_path / "out")
     assert set(tmp_path.iterdir()) == {run, folder}
+
+
+def test_edition_rejects_an_unrelated_record_even_with_a_valid_csv_digest(tmp_path):
+    (tmp_path / "protocol.json").write_text('{"sources": {}}', encoding="utf8")
+    with pytest.raises(ValueError, match="source hashes"):
+        runner.check_revision(tmp_path)

@@ -33,6 +33,6 @@ python -B -X utf8 scripts/paper_report.py --run ../saved-run --out ../paper-repo
 
 如需对照本地 21 页稿，安装 PyMuPDF 后在同一命令中加 `--pdf ../private/main.pdf`。加 `--source ../private` 可同时核对本地引文和编译日志。详见[分步命令](../STAGE_TWO.md#paper-exhibits-from-saved-records)。
 
-论文结果来自[冻结版 v2](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/tree/ae4d984c363eb084225f33df60d86e4ad7102883)。后续数值修复对原实验结果的影响尚未测量。英文稿和原始逐次记录保留在本地。
+Stage II.1 在训练集上确定公开数据的裁剪区间，信用数据以次月未违约为正类。每次枚举 255 个非空子集和 7 个岭惩罚值，按核验预算排序。主实验的赌注上限统一为 0.95。Credit 与 ACS 使用相同留出集比较 2,000 和 4,000 个核验标签。`fair.csv` 另存固定候选下的 0.50 和 0.95 对照。复现时请使用本版代码生成的新记录和配套的 [核查脚本](../scripts/check_paper.py)。
 
 [技术文档](README.md) · [数据来源](../NOTICE.md) · [历史研究归档](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/blob/e7d2888b46f5684776fc642468926ebed44ee55f/STUDIES.md)

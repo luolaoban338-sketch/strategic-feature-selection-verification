@@ -42,21 +42,30 @@ def test_historical_near_exact_hit(last):
         assert ref.approved == (last<=-.5)
 
 
-@pytest.mark.parametrize("index,matched,cap,score", [(0,0,.5,-76.),(1,1,.5,-38.),(5,2,.95,-20.)])
+@pytest.mark.parametrize("index,matched", [(0,0),(1,1),(5,2)])
+@pytest.mark.parametrize("cap,score", [(.5,-38.),(.95,-20.)])
 @pytest.mark.parametrize("direction", [-1,0,1])
 def test_one_ulp_either_side_of_approval(index,matched,cap,score,direction):
     x = np.nextafter(score, score+direction)
     z = cells([x,1.])
-    curr,peak = CoverAccount.replay(design(2),z,proxy_sd=.02)
+    curr,peak = CoverAccount.replay(design(2,F(str(cap))),z,proxy_sd=.02)
     paired = CoverAccount.matched_replay(z,cap=cap,proxy_sd=.02)
     assert (peak[index,0]>=20) == (direction<=0)
     assert (paired[matched,0]>=20) == (direction<=0)
-    assert F(float(curr[index,0])) <= 1-(F(1,4),F(1,2),F(19,20))[matched]*F(float(x))
+    assert F(float(curr[index,0])) <= 1-F(str(cap))*F(float(x))
+
+
+@pytest.mark.parametrize("direction", [-1,0,1])
+def test_no_proxy_ons_preserves_half_cap_start(direction):
+    x = np.nextafter(-76., -76.+direction)
+    curr,peak = CoverAccount.replay(design(2),cells([x,1.]))
+    assert F(float(curr[0,0])) <= 1-F(float(x))/4
+    assert (peak[0,0]>=20) == (direction<=0)
 
 
 def test_static_recovers_after_subnormal_drawdown():
     z = [1.]*250+[-1e120]*3
-    p = design(len(z))
+    p = design(len(z),F(19,20))
     current,peak = CoverAccount.replay(p,cells(z),proxy_sd=.02)
     paired = CoverAccount.matched_replay(cells(z),cap=.95,proxy_sd=.02)
     exact = F(1)

@@ -80,3 +80,12 @@ def test_power_figure_caps_are_explicit_and_checked(monkeypatch, tmp_path):
         plot["plt"].close(fig[0])
     with pytest.raises(ValueError, match="native betting caps"):
         plot["_power"](rows.assign(cap=.5), tmp_path)
+    plot["_power"](rows.assign(cap=.95), tmp_path, native_cap=.95)
+    try:
+        labels = {t.get_text() for t in fig[-1].legends[0].texts}
+        assert {"Naive-E (c=0.95)", "ONS-Raw (c=0.95)"} <= labels
+        assert not any("0.50" in text for text in labels)
+    finally:
+        plot["plt"].close(fig[-1])
+    with pytest.raises(ValueError, match="native betting caps"):
+        plot["_power"](rows, tmp_path, native_cap=.95)

@@ -42,8 +42,7 @@ def test_trace_reproduces_crossing_and_all_four_reductions():
     assert first["refined"][2, -1]
     assert first["lower_before"][2, -1] < 20 == first["lower"][2, -1]
     assert first["peak_lower"][2, -1] == 20
-    assert first["ons"][0] == .25 and first["eb"][0] == .5
-    assert first["static"] == F(19, 20)
+    assert first["ons"][0] == first["eb"][0] == first["static"] == PLAN.c
     assert first["composite_dyadic"].shape == (4, 2, PLAN.n)
     for name in ("historical", "composite_history"):
         assert np.all(first[name][:, :PLAN.m] == 0.)

@@ -88,6 +88,65 @@ def test_v2_records_without_fingerprints():
     assert len(accounts)==8*len(report.NATIVE)+6*4*6+6*3*12
 
 
+def budget_specific_rows():
+    main,power,matched,plan,fair = fixture_rows()
+    plan.update(native_cap=.95,public_budgets=[2000,4000],public_4k=["credit"])
+    for frame in (main,power,matched,fair):
+        frame.loc[frame.dataset.eq("hcc"), "dataset"] = "credit"
+    for frame in (main,power):
+        frame["cap"] = .95
+    extra = main[main.dataset.eq("credit")].assign(block="main_4k",n=4000)
+    fair = pd.concat([fair,fair[fair.dataset.eq("credit")].assign(n=4000)],ignore_index=True)
+    for frame in (main,power,matched,fair,extra):
+        frame["candidate_W"] = frame.candidate_id.map({"model-True":1., "model-False":1.5}).fillna(2.)
+        new = frame.n.eq(4000)
+        frame.loc[new,"stream_id"] = "prefix_4k"
+        frame.loc[new,"paid"] = frame.loc[new,"labels"]/40
+        changed = new & frame.candidate_id.eq("model-False")
+        frame.loc[changed,["candidate_id","U","queue","candidate_W"]] = ["cert_4k",15.,3,1.25]
+        approved = changed & frame.approved.eq(100)
+        frame.loc[approved,"W"] = 1.25
+        frame.loc[approved & frame.dataset.eq("synthetic"),"population_W"] = 1.25
+        frame.loc[approved & frame.recovery.notna(),"recovery"] = 75.
+    return main,power,matched,plan,fair,extra
+
+
+def test_budget_specific_proposals_and_common_caps():
+    args = budget_specific_rows()
+    accounts = report.checked_accounts(*args)
+    assert accounts[accounts.block.isin(["main","main_4k","power"])].cap.eq(.95).all()
+    pairs = report.selection_pairs(accounts,.95)
+    assert set(pairs.n)=={2000,4000}
+    assert pairs.cap.eq(.95).all()
+    public = pairs[pairs.dataset.eq("credit")]
+    assert len(public)==4 and public.U_count.eq(1).all() and public.recovery_count.eq(1).all()
+    assert public.query("n==4000 and method=='ONS-Raw'").U_mean.item()==15.
+    total,_ = report.paired_effects(accounts)
+    assert set(total.query("dataset=='credit' and n==4000").block)=={"main_4k","fair"}
+    with pytest.raises(ValueError,match="public 4k"):
+        report.checked_accounts(*args[:-1])
+    with pytest.raises(ValueError,match="comparator grid"):
+        report.checked_accounts(*args[:-1],args[-1].iloc[:-1])
+
+
+@pytest.mark.parametrize("problem",["old_cap","risk","candidate","vanilla"])
+def test_budget_cannot_change_an_arm_within_a_pair(problem):
+    main,power,matched,plan,fair,extra = budget_specific_rows()
+    chosen = fair.n.eq(4000)
+    if problem=="old_cap":
+        extra.loc[extra.method.eq("EB-Raw"),"cap"] = .5
+    if problem=="risk":
+        fair.loc[chosen & fair.method.eq("ONS-Raw"),"candidate_W"] = 1.7
+    if problem=="candidate":
+        fair.loc[chosen & fair.cap.eq(.5) & fair.method.eq("ONS-Raw"),"candidate_id"] = "other"
+    if problem=="vanilla":
+        for frame in (extra,matched,fair):
+            vanilla = frame.method.str.startswith("Vanilla-") | frame.method.eq("Minimax")
+            frame.loc[frame.n.eq(4000) & vanilla,"candidate_id"] = "new_vanilla"
+    with pytest.raises(ValueError):
+        report.checked_accounts(main,power,matched,plan,fair,extra)
+
+
 def test_equal_stratum_weight_despite_missing_gains():
     rows = pd.DataFrame(dict(noise=["Gaussian"]*3+["t3"]*3, d=20, n=2000,
                              recovery=[0.,0.,0.,100.,100.,np.nan]))

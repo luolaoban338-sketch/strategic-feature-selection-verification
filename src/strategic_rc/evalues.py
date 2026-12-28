@@ -15,6 +15,8 @@ from math import isqrt
 from .exact import SegmentCover, as_fraction, as_gain
 from .history import Design, _log_interval, _log2_floor, _outward, _precision, _root
 
+ONS_PRIOR_WEIGHT = 16
+
 
 @dataclass(frozen=True)
 class PredictableUpdate:
@@ -24,11 +26,14 @@ class PredictableUpdate:
     Setting pilot=0 permits immediate play, including the raw comparator.
     'ons' learns the clipped log multiplier even on a matched raw path.
     'ons_raw' learns the unclipped log multiplier on a raw account.
+    proxy_sd is an optional positive validation SD in units of Z/U, locked
+    before the first observation. The paid pilot still counts toward n.
     """
 
     rule: str
     pilot: int | None = None
     eta: F | None = None
+    proxy_sd: F | None = None
 
     def __post_init__(self):
         if self.rule not in ("ons", "ons_raw", "empirical_bernstein"):
@@ -39,6 +44,11 @@ class PredictableUpdate:
             if self.rule == "empirical_bernstein" or as_fraction(self.eta) <= 0:
                 raise ValueError("eta is a positive ONS step size")
             object.__setattr__(self, "eta", as_fraction(self.eta))
+        if self.proxy_sd is not None:
+            sd = as_fraction(self.proxy_sd)
+            if sd <= 0:
+                raise ValueError("positive finite proxy SD required")
+            object.__setattr__(self, "proxy_sd", sd)
 
     def bind(self, design: Design, U, raw):
         if self.rule == "ons_raw" and not raw:
@@ -55,6 +65,13 @@ class _RunningUpdate:
         self.k, self.bits = design.n - self.m, _precision(design.digits)
         self.a, self.curvature = self.c / 2, F(1)
         self.t, self.total, self.residuals = 0, F(0), F(1)
+        if spec.proxy_sd is not None:
+            from .baselines import direct_plan
+            self.k = design.n
+            self.a = min(self.c, direct_plan(self.k, spec.proxy_sd, alpha=design.alpha).static)
+            self.residuals = spec.proxy_sd**2
+            # The rational update stores squared norms.
+            self.curvature = max(ONS_PRIOR_WEIGHT*self.residuals/(1-self.a)**2, F(1,10**12))
         if spec.rule == "empirical_bernstein":
             ratio = 1 / design.alpha
             e = _log2_floor(ratio)
@@ -66,6 +83,8 @@ class _RunningUpdate:
         if self.t < self.m:
             return F(0)
         if self.spec.rule == "empirical_bernstein":
+            if self.t == 0 and self.spec.proxy_sd is not None:
+                return self.a / self.U
             v = self.residuals / (1 + self.t)
             return min(self.c, _root(2 * self.D / (self.k * v), self.bits)[0]) / self.U
         return self.a / self.U

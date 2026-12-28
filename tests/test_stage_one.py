@@ -99,6 +99,44 @@ def test_eb_uses_prior_prediction_and_counts_paid_pilot():
     assert F("0.6931471805599453") < recovered_log < F("0.6931471805599454")
 
 
+@pytest.mark.parametrize("rule", ["ons", "ons_raw", "empirical_bernstein"])
+def test_optional_prior_is_normalized_and_locked_before_cli_reads(rule):
+    cfg = dict(
+        mode="scores", raw=True, score_convention="raw_contrast",
+        design=dict(n=8, m=4, alpha=0.05, beta=0.2, c=0.95),
+        model=dict(U=3), update=dict(rule=rule, pilot=0, proxy_sd=0.02),
+    )
+    out = run(json.dumps(cfg), ["-60", "unread"])
+    assert out["labels"] == 1 and out["approved"]
+    cfg["update"]["proxy_sd"] = 0
+    with pytest.raises(ValueError,match="proxy SD"):
+        run(json.dumps(cfg), ["unread"])
+
+
+def test_locked_eb_pilot_updates_residuals_and_keeps_full_horizon():
+    d = Design(100, 2, "0.5", "0.2")
+    a = Account(d, 2, policy=PredictableUpdate("empirical_bernstein",proxy_sd="0.25"))
+    for z in (2,-2):
+        assert a.next_stake == (0,0)
+        a.observe(z)
+    # The paid pilot gives residuals 1 and -2 after normalization.
+    v = (F(1,16) + 1 + 4)/3
+    recovered_log = (2*a.next_stake[0])**2 * d.n * v/2
+    assert F("0.6931471805599453") < recovered_log < F("0.6931471805599454")
+
+
+@pytest.mark.parametrize("sd", [F(1,50),F(1,10**12)])
+def test_locked_ons_curvature_includes_squared_floor(sd):
+    d = Design(6,3,"0.05","0.2",c=F(19,20))
+    a = Account(d,3,policy=PredictableUpdate("ons_raw",pilot=0,proxy_sd=sd),raw=True)
+    assert a.next_stake == (d.c/3,)*2
+    x = F(1,10**13)
+    a.observe(3*x)
+    g = -x/(1-d.c*x)
+    expected = d.c + g/(max(16*sd**2/(1-d.c)**2,F(1,10**12))+g**2)
+    assert abs(3*a.next_stake[0]-expected) < F(1,10**24)
+
+
 @pytest.mark.parametrize("rule", ["ons", "empirical_bernstein"])
 def test_optional_immediate_raw_and_identical_stakes(rule):
     spec = dict(rule=rule, pilot=0)

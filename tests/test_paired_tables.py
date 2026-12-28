@@ -68,6 +68,23 @@ def test_uncertain_counterfactual_and_unpaired_splits():
         tables.compact(effects.assign(cap_b=.6))
 
 
+def test_decomposition_uses_the_unapproved_proposal_at_its_own_budget():
+    rows = records()
+    vanilla = rows.method.str.startswith("Vanilla-")
+    rows["candidate_id"] = rows.n.astype(str).where(~vanilla, "vanilla")
+    rows["candidate_W"] = rows.n.map({2000:2.75,4000:2.,8000:2.}).where(~vanilla,1.)
+    rows.loc[vanilla & rows.n.eq(2000),["approved","W"]] = [100,1]
+    result = tables.decompose(rows)
+    early = result[result.n.eq(2000)]
+    assert early.fewer_fallbacks.tolist()==[-.25,-.25]
+    assert early.fit_change.tolist()==[-1.75,-1.75]
+    with pytest.raises(ValueError,match="budget-specific"):
+        tables.decompose(rows.drop(columns="candidate_W"))
+    rows.loc[rows.n.eq(2000) & rows.method.eq("ONS-Raw"),"candidate_W"] = 2.
+    with pytest.raises(ValueError,match="candidate_W"):
+        tables.decompose(rows)
+
+
 @pytest.mark.parametrize("table,field,offset", [(0, "approved_count", -1), (1, "only_a", 1),
                                                 (1, "W_se", 99), (2, "fit_change", 1)])
 def test_corrupt_summaries_fail(analysis, table, field, offset):
@@ -83,3 +100,41 @@ def test_no_write_below_inputs_or_over_existing_outputs(tmp_path):
         with pytest.raises(ValueError, match="new output"):
             tables.build(summary, target)
     assert not summary.exists()
+
+
+def test_paired_deadlines_trace_the_preapproval_fit_and_common_test_gap():
+    rows = []
+    for n, rep in product((2000, 4000), (0, 1)):
+        hit = n == 4000 or rep == 0
+        proposed = 2 if n == 2000 else 1
+        rows.append(dict(dataset="credit", d=2, noise="observed", rep=rep, n=n,
+                         block="main" if n == 2000 else "main_4k", method="ONS-Raw",
+                         approved=100*hit, valid=100*hit, candidate_W=proposed,
+                         W=proposed if hit else 3, best=1, reference_test=3,
+                         recovery=50*(3-proposed)*hit))
+    data = pd.DataFrame(rows[::-1])
+    result = tables.public_budgets(data).iloc[0]
+    assert (result.recovery, result.decisions, result.fits) == (75, 50, 25)
+    assert (result.recovery_se, result.valid_se) == (25, 50)
+    with pytest.raises(ValueError, match="unmatched"):
+        tables.public_budgets(data.iloc[:-1])
+    data.loc[0, "best"] = 2
+    with pytest.raises(ValueError, match="public test set"):
+        tables.public_budgets(data)
+
+
+def test_selection_counts_match_proposal_ids_at_the_correct_budget():
+    both = records()
+    both["candidate_id"] = both.method.str.startswith("Vanilla-") & both.n.ne(8000)
+    both["candidate_id"] = both.candidate_id.map({True: "other", False: "common"})
+    power = both[both.cap.eq(.95) & both.method.eq("ONS-Raw")].copy()
+    power["block"] = "power"
+    power["n_eff"] = 3400
+    plan = dict(native_cap=.95, kappa=.85)
+    result = tables.selection_counts(power, both, plan)
+    assert result.within.tolist() == [0, 6, 6]
+    assert result.same.tolist() == [0, 0, 6]
+    with pytest.raises(ValueError, match="unmatched"):
+        tables.selection_counts(power.assign(candidate_id="different"), both, plan)
+    with pytest.raises(ValueError, match="invalid budget"):
+        tables.selection_counts(power.assign(n_eff=float("inf")), both, plan)
