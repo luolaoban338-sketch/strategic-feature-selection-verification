@@ -7,8 +7,21 @@ __pycache__/
 *.npy
 *.zip
 local-archive/
-outputs/sfs_fig34_20261218/data/
-outputs/sfs_fig34_20261218/notebooks/outputs/
+# Manuscripts and generated reports stay outside the paper branch.
+/outputs/
+/reports/
+/private/
+/paper-report/
+*.pdf
+*.tex
+*.bib
+*.aux
+*.bbl
+*.blg
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+*.csv
 .DS_Store
 
 # Python packaging, local checks and Lean build products

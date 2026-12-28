@@ -1,4 +1,0 @@
-# Optional numerical routines. The result checks in verify.py use the standard library.
-numpy==2.4.6
-scipy==1.18.0
-numba==0.65.1

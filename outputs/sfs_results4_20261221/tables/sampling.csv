@@ -1,2 +1,0 @@
-﻿rounds,dist_R,dist_C,dist_B,dist_drop_pct,same_RC,same_BC,same_RB,seq_R,seq_C,mean_overlap_RC,mean_overlap_RB,mean_labels_RC,mean_labels_RB,combined_labels,grids,grid_per_design,main_slots,preselect_slots
-512,0.018798000069944948,0.014777555442262887,0.019127123240016176,21.387618963307276,37,29,0,312,200,1339.62109375,1249.94140625,3660.37890625,3750.05859375,5000,5,1425060,3648153600,10240

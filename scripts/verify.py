@@ -37,42 +37,24 @@ def verify_manifest():
             f"Invalid manifest entry: {name}",
         )
         manifest[name] = digest
-    prefixes = (
-        "src/strategic_rc/",
-        "tests/",
-        "examples/",
-        "lean/",
-        "scripts/",
-        "notebooks/",
-    )
-    public = {n for n in manifest if n.startswith(prefixes)}
-    public.update(
-        [
-            "README.md",
-            "STAGE_ONE.md",
-            "STAGE_TWO.md",
-            "ALGORITHMS.md",
-            "THEORY.md",
-            "RATES.md",
-            "ADAPTATION.md",
-            "STATIC.md",
-            "JOINT_ORACLE.md",
-            "pyproject.toml",
-            "requirements.txt",
-            "requirements-advanced.txt",
-            "constraints-stage2.txt",
-        ]
-    )
-    for name in public:
-        require(name in manifest, f"Missing manifest entry: {name}")
-        check(ROOT / name, manifest[name])
+    prefixes = ("src/strategic_rc/", "tests/", "examples/", "lean/", "scripts/", "notebooks/", "docs/")
+    required = {
+        ".gitignore", ".gitattributes", "README.md", "STAGE_TWO.md", "NOTICE.md",
+        "pyproject.toml", "requirements.txt", "requirements-advanced.txt", "constraints-stage2.txt",
+        "docs/README.md", "docs/README.zh-CN.md", "docs/licenses/strategic-feature-selection.txt",
+        "docs/STAGE_ONE.md", "docs/ALGORITHMS.md", "docs/THEORY.md", "docs/RATES.md",
+        "docs/ADAPTATION.md", "docs/STATIC.md", "docs/JOINT_ORACLE.md",
+    }
+    require(required <= manifest.keys(), f"Missing manifest entries: {sorted(required - manifest.keys())}")
+    for name, digest in manifest.items():
+        check(ROOT / name, digest)
     for directory in prefixes:
         for p in (ROOT / directory).rglob("*"):
             if ".ipynb_checkpoints" in p.parts:
                 continue
-            if p.suffix in {".py", ".lean", ".json", ".jsonl", ".ipynb"} and p.is_file():
-                require(p.relative_to(ROOT).as_posix() in public, f"Unlisted file: {p}")
-    print(f"Verified {len(public)} package, proof, test and guide files.", flush=True)
+            if p.suffix in {".py", ".lean", ".json", ".jsonl", ".ipynb", ".md", ".tsv", ".txt"} and p.is_file():
+                require(p.relative_to(ROOT).as_posix() in manifest, f"Unlisted file: {p}")
+    print(f"Verified {len(manifest)} files against SHA256SUMS.", flush=True)
 
 
 def verify_evidence():

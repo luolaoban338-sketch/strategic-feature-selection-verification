@@ -1,2 +1,0 @@
-reps,train_generated,train_used,validation,verification,test,total,positions,refined,preselect,grid_max_error
-4096,20480000,15042261,1048576,15728640,33554432,70811648,11312126280,1284446,81920,3.221856559321168e-08
