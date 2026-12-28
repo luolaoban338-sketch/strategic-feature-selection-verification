@@ -12,6 +12,19 @@
 
 The [17 modules](lean/) verify selected mathematical results. The audit does not cover the entire proof companion, all higher-order asymptotics or the Python implementation.
 
+## [Stage II benchmark](STAGE_TWO.md)
+
+[Run the benchmark](scripts/run_benchmark.py) · [Prepare data](scripts/download_data.py) · [Analysis notebook](notebooks/Stage_II.ipynb) · [Python tests](tests/) · [中文说明](README.zh-CN.md)
+
+With Python 3.11 or later, install the dependencies once. Choose separate external directories for inputs, a new run and exported tables and figures.
+
+```bash
+python -m pip install -r requirements.txt
+python -B -X utf8 scripts/run_benchmark.py --data ../sfs-data --run ../sfs-run --out ../sfs-report --workers 8 --seed 26122702 --splits 400 800 1400 2000 2800
+```
+
+This command downloads and verifies the inputs, runs all four benchmarks and exports CSVs, LaTeX tables and vector figures. To inspect the implementation without downloading data or launching a study, run `python -B -X utf8 scripts/verify.py`. See [reproduction options and version history](STAGE_TWO.md) for the frozen v2 sources and the current numerical update.
+
 ## Strategic risk certification
 
 [Stage II reproduction](STAGE_TWO.md) · [Stage I review](STAGE_ONE.md) · [Quick start](#quick-start) · [Reference test](THEORY.md) · [Algorithms](ALGORITHMS.md) · [Earlier studies](LEGACY.md)
@@ -51,6 +64,9 @@ The verification script runs the deterministic Python suite, checks the saved Le
 
 | Task | Source and guide |
 |---|---|
+| Lock a bounded input map, then screen proposals by verification cost | [preprocessing.py](src/strategic_rc/preprocessing.py) · [selection.py](src/strategic_rc/selection.py) |
+| Compare fixed, adaptive and location-based methods | [baselines.py](src/strategic_rc/baselines.py) · [calibration.py](scripts/calibration.py) · [benchmark implementation](scripts/run_benchmarks.py) |
+| Replay covered scores and export saved results | [stream_batch.py](src/strategic_rc/stream_batch.py) · [tables](scripts/summarize_stage2.py) · [figures](scripts/plot_stage2.py) |
 | Evaluate strategic loss and worst-case risk on a cost segment | [risk.py](src/strategic_rc/risk.py) · [exact.py](src/strategic_rc/exact.py) |
 | Search subsets by ridge regression and lock the selected proposal | [search.py](src/strategic_rc/search.py) · [selection.py](src/strategic_rc/selection.py) |
 | Check when a robust location statistic reverses a mean-risk decision | [bias.py](src/strategic_rc/bias.py) |

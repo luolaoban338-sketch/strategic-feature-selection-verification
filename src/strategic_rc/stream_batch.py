@@ -112,34 +112,49 @@ def _grow(w, a, x, clipped):
 
 
 @njit(cache=True)
-def _stake(total, largest, r, upper):
-    """Discard the largest squares successively as in StakeHistory."""
+def _stake(tail, largest, r, upper):
+    """Bound the stake using residual norms after discarding j squares.
+
+    Removing j largest scores leaves the tail plus largest[j:]. Add from
+    the small end so a saturated outlier cannot erase the residual norm.
+    A lower stake needs upper norms and conversely.
+    """
+    # Cheap sufficient cap check when every stored square is small.
+    if _step(tail + _step(len(largest)*largest[0], True), True) <= 4*r:
+        return .5
+    total = tail
     best = 0.
-    for j in range(int(r)+1):
+    for j in range(len(largest)-1, -1, -1):
+        if largest[j] > 0.:
+            total = max(0., _step(total+largest[j], not upper))
+        if j <= r and total == 0.:
+            return .5
         if j >= r:
-            break
-        if total <= 0.:
+            continue
+        remaining = _step(r-j, upper)
+        # Avoid overflow on subnormal residuals. Multiplying by 4 is exact.
+        if total <= 4*remaining:
             return .5
-        ratio = _step(_step(r-j,upper)/total,upper)
+        ratio = _step(remaining/total, upper)
         best = max(best,ratio)
-        if best >= .25 and _step(sqrt(best), upper) >= .5:
-            return .5
-        if j+1 >= r:
-            break
-        total = _step(total-largest[j],not upper)
     return min(.5,max(0.,_step(sqrt(best),upper)))
 
 
 @njit(cache=True)
-def _update(total, largest, value, high):
+def _update(tail, largest, value, high):
+    """Maintain the top K directed squares and the sum outside that set."""
+    if value == 0.:
+        return tail
     val = max(0., _step(value*value, high))
     i = len(largest)-1
+    outside = val
     if val > largest[i]:
+        outside = largest[i]
         while i > 0 and val > largest[i-1]:
             largest[i] = largest[i-1]
             i -= 1
         largest[i] = val
-    return _step(total+val, high)
+    return max(0., _step(tail+outside, high)) if outside > 0. else tail
 
 
 @njit(cache=True)

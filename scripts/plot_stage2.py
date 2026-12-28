@@ -144,7 +144,7 @@ def _calibration_figure(cal, shift, eps, out):
             _curve(ax, (x*100,y,se), color, marker, ls,
                    hollow=noise == "t2.2", ms=4.5 if noise == "t2.2" else 2.3)
     ax = axes[3]
-    ax.set_title("Triple median")
+    ax.set_title("Strict violation (θ > 0)")
     ax.set_xlabel(r"Shift $v$")
     ax.set_ylim(-7, 107)
     ax.set_yticks([0, 50, 100])
@@ -273,7 +273,8 @@ def _selection(trials, paired, out):
     a.set_xlim(left=0)
     a.set_xticks([0,200,400,600])
     b.set_xscale("symlog", linthresh=1, linscale=.7)
-    b.set_xlim(-.25,165)
+    left, right = b.get_xlim()
+    b.set_xlim(min(-.25,left),max(165,right))
     b.set_xticks([0,1,10,100], ["0", "1", "10", "100"])
     b.minorticks_off()
     c.set_title("Budget split")
@@ -283,9 +284,11 @@ def _selection(trials, paired, out):
         x,y,se = _stats(split[split.noise == noise], "ratio", "recovery")
         _curve(c, (x*100, y, se), *NOISE_STYLE[noise])
     c.set_xlabel("Validation share (%)")
-    c.set_xticks([10,20,35,50,70])
-    c.set_xlim(6,75)
-    c.set_ylim(bottom=-5, top=max(70, c.get_ylim()[1]))
+    ticks = np.sort(split.ratio.unique()) * 100
+    if len(ticks) <= 6 and (len(ticks) == 1 or np.diff(ticks).min() >= 6):
+        c.set_xticks(ticks)
+    c.set_xlim(ticks[0]-4,ticks[-1]+5)
+    c.set_ylim(bottom=min(-5,c.get_ylim()[0]), top=max(70, c.get_ylim()[1]))
     _legend(fig, [_key(*v, "", hollow=k.startswith("Vanilla")) for k,v in SELECTORS.items()], .336)
     _legend(fig, [_key(NAMES[k], *NOISE_STYLE[k]) for k in NOISES], .804, columnspacing=.75)
     _save(fig,out,"figure3")
@@ -367,7 +370,7 @@ def draw(run, out):
     if hashlib.sha256(source).hexdigest() != receipt["sha256"]["protocol.json"]:
         raise ValueError("protocol checksum mismatch")
     plan = json.loads(source)
-    if out.resolve().is_relative_to(run.resolve()):
+    if out.resolve().is_relative_to(run.resolve()) or (out / "receipt.json").exists():
         raise ValueError("write outside the archived run")
     out.mkdir(exist_ok=True,parents=True)
     common = "block noise method rep d n U recovery approved parts width"

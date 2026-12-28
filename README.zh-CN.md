@@ -1,4 +1,19 @@
-# 早期研究记录 · 战略特征选择与独立核验
+# 战略特征选择与独立风险认证
+
+[Lean 源码与复现](lean/README.md) · [当前算法](src/strategic_rc/) · [Stage II 基准](STAGE_TWO.md) · [单元测试](tests/) · [分析 Notebook](notebooks/Stage_II.ipynb)
+
+使用 Python 3.11 或更高版本。先安装依赖，再从仓库根目录运行。输入、实验记录和导出目录须相互独立，运行目录须为新路径。
+
+```bash
+python -m pip install -r requirements.txt
+python -B -X utf8 scripts/run_benchmark.py --data ../sfs-data --run ../sfs-run --out ../sfs-report --workers 8 --seed 26122702 --splits 400 800 1400 2000 2800
+```
+
+该命令从数据准备运行到图表导出。`--splits` 控制总预算 4,000 下分给验证集的标签数，余下标签用于核验。仅检查代码和既有 Lean 证据时运行 `python -B -X utf8 scripts/verify.py`。完整的 Lean 内核重检有[独立入口](lean/check_lean.py)。
+
+复现原 v2 记录请使用[冻结版本](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/tree/ae4d984c363eb084225f33df60d86e4ad7102883)。当前版本修复了极端输入下历史账户可能漏批的问题。相同上限对照用于探索性分析，不能据此断言自适应下注普遍优于静态下注。
+
+## 早期研究记录
 
 目前的[模块化代码与运行说明](README.md)和[算法核查说明](ALGORITHMS.md)已独立发布。下文只记录早期模拟研究。
 

@@ -81,6 +81,10 @@ def table(df,methods,mode):
 
 
 def build(run,out):
+    if out.resolve().is_relative_to(run.resolve()) or (out/"receipt.json").exists():
+        raise ValueError("write outside the archived run")
+    if not __debug__:
+        raise RuntimeError("Run without -O so data checks are enabled.")
     counts,plan = check(run)
     out.mkdir(exist_ok=True,parents=True)
     t = pd.read_csv(run/"trials.csv",low_memory=False)
@@ -103,6 +107,14 @@ def build(run,out):
     assert not cal.duplicated(["rep","noise","method","alpha","block","v"]).any()
     assert len(cal)==322*plan["calibration"]
     assert (scale.match.dropna()==1).all() and timing.sufficient.all()
+    allocations = t[t.block=="split"]
+    total = plan.get("split_total", 4000)
+    assert np.allclose(allocations.n + allocations.ratio*total, total)
+    assert set(total-allocations.n)==set(plan["split_validation"])
+    assert not allocations.duplicated(keys+["ratio"]).any()
+    assert (allocations.groupby("ratio").size()==3*plan["reps"]).all()
+    if "split_total" in plan:
+        assert (allocations.queue == allocations.split_queue).all()
     p = t[t.block=="power"]
     shared = ["rep","noise","method","n"]
     for cap,methods in ((.5,["ONS-Raw","EB-Raw"]),(.95,["Naive-E"])):
@@ -137,12 +149,13 @@ def build(run,out):
                              ("allmethods",a,MAIN)):
         (out/(name+".tex")).write_text(table(arr,methods,name),encoding="utf8")
     common = aggregate(pair[pair.block=="matched"],["method","n","cap"]).set_index(["method","n","cap"])
-    lines = [r"\begin{tabular}{@{}llrrrr@{}}\toprule",
-             r"Selection & Bet & $2{,}000$, $c=.5$ & $2{,}000$, $c=.95$ & $4{,}000$, $c=.5$ & $4{,}000$, $c=.95$ \\ \midrule"]
+    lines = [r"\begin{tabular}{@{}llrrrrrr@{}}\toprule",
+             r"Selection & Bet & \multicolumn{2}{c}{2,000} & \multicolumn{2}{c}{4,000} & \multicolumn{2}{c}{8,000} \\",
+             r" & & $c=.5$ & $c=.95$ & $c=.5$ & $c=.95$ & $c=.5$ & $c=.95$ \\ \midrule"]
     for prefix,tag in [("Vanilla-","Vanilla"),("","Cert-SFS")]:
         for m in ("ONS-Raw","EB-Raw","Naive-E"):
             lines.append(" & ".join([tag,LABELS[m]]+[fmt(common.loc[(prefix+m,n,c)],"approved")
-                         for n in [2000,4000] for c in [.5,.95]])+r" \\")
+                         for n in [2000,4000,8000] for c in [.5,.95]])+r" \\")
     lines.append(r"\bottomrule\end{tabular}")
     (out/"caps.tex").write_text("\n".join(lines)+"\n",encoding="utf8")
     common.to_csv(out/"matched_pooled.csv")

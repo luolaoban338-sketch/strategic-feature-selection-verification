@@ -49,3 +49,44 @@ def test_equal_cap_replay():
     np.testing.assert_array_equal(high[2],peak[5])
     with pytest.raises(ValueError):
         CoverAccount.matched_replay(cells,cap=1,proxy_sd=.3)
+
+
+def test_protocol_and_worker_arguments_agree(tmp_path, monkeypatch):
+    """Check settings at the process boundary without calling a model or sampler."""
+    from argparse import Namespace
+    import json
+
+    args = Namespace(out=tmp_path / "run", data=tmp_path / "cache", workers=3,
+                     seed=17, calibration_seed=38, splits=[200, 1000, 3000])
+    dispatched = []
+
+    class FixturePool:
+        def __init__(self, workers):
+            assert workers == args.workers
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def map(self, func, items, chunksize):
+            dispatched.append((func.keywords, len(items)))
+            if func.func is bench.one:
+                return [[{"block": "main"}, {"block": "matched"}]]
+            return [[{"block": "calibration"}]]
+
+    monkeypatch.setattr(bench, "REAL", [])
+    monkeypatch.setattr(bench, "ProcessPoolExecutor", FixturePool)
+    monkeypatch.setattr(bench, "speed", lambda: [{"block": "timing"}])
+    monkeypatch.setattr(bench, "scaling", lambda rep, seed: [dict(seed=seed)])
+    bench.run(args)
+    plan = json.loads((args.out / "protocol.json").read_text("utf8"))
+    assert plan["seed"] == 17 and plan["calibration_seed"] == 38
+    assert plan["split_validation"] == args.splits
+    assert dispatched == [
+        ({"seed": 17, "splits": (200, 1000, 3000)}, plan["jobs"]),
+        ({"seed": 38}, plan["calibration"]),
+    ]
+    values = (args.out / "scaling.csv").read_text("utf8").splitlines()
+    assert values == ["seed"] + ["17"] * plan["scaling"]

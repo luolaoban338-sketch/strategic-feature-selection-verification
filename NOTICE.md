@@ -9,6 +9,8 @@
 
 ## Inputs
 
+The [Stage II guide](STAGE_TWO.md) describes the separate benchmark inputs. The [download script](scripts/download_data.py) lists the upstream revision, source URLs and SHA-256 values for the simulated CMS-HCC inputs, UCI Taiwan default data and 2018 Census ACS person files. Generated sidecars record the transformations and source attribution. These data remain external to this repository.
+
 The raw input archive and coefficient file are excluded. The [upstream data directory](https://github.com/jivatneet/strategic-feature-selection/tree/9ca0c91dd2d3757b1522a6b5be0feecc37aee406/data/upcoding) is the source for the Figure 4 inputs. Check the source terms before using them. [Recorded hashes](outputs/sfs_b13_20261225/upstream.json) cover the two data files and the Figure 4 notebook. Preserve original line endings when checking out those files. The loader reads data in memory and parses literal definitions from the notebook without executing it.
 
 For the two early replication notebooks, use a separate working copy of the matching upstream revision and its environment. Put the annotated files in the upstream notebooks directory. Their original code writes outputs and may recreate a temporary extraction folder. The seven later analysis notebooks need only the published result tables and metadata.

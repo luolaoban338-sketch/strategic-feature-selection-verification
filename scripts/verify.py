@@ -49,6 +49,7 @@ def verify_manifest():
         [
             "README.md",
             "STAGE_ONE.md",
+            "STAGE_TWO.md",
             "ALGORITHMS.md",
             "THEORY.md",
             "RATES.md",
@@ -65,7 +66,9 @@ def verify_manifest():
         check(ROOT / name, manifest[name])
     for directory in prefixes:
         for p in (ROOT / directory).rglob("*"):
-            if p.suffix in {".py", ".lean", ".json", ".jsonl"} and p.is_file():
+            if ".ipynb_checkpoints" in p.parts:
+                continue
+            if p.suffix in {".py", ".lean", ".json", ".jsonl", ".ipynb"} and p.is_file():
                 require(p.relative_to(ROOT).as_posix() in public, f"Unlisted file: {p}")
     print(f"Verified {len(public)} package, proof, test and guide files.", flush=True)
 

@@ -56,8 +56,8 @@ def _lognormal_bias():
 BIAS = {"t2.2": 0., "Lognormal": _lognormal_bias()}
 
 
-def _draw(rep, noise, study):
-    rng = np.random.default_rng([SEED, rep, NOISES.index(noise), study])
+def _draw(rep, noise, study, seed=SEED):
+    rng = np.random.default_rng([seed, rep, NOISES.index(noise), study])
     n = TEST.stop
     x = rng.standard_normal((n, 20))
     x *= sqrt(.75)
@@ -136,8 +136,8 @@ def _accounts(model, x0, y, parts, *, points=None, proxy_sd=None):
     return peaks[:, -1, None] >= np.array(RECIPROCALS)
 
 
-def _location(rep, noise):
-    x, e = _draw(rep, noise, 0)
+def _location(rep, noise, seed=SEED):
+    x, e = _draw(rep, noise, 0, seed)
     x0 = x[:, 0]
     y = x0 + 1 + e
     a, penalty = _ridge(y - x0, (.115, .14, .165, .19), (.84, .899))
@@ -180,8 +180,8 @@ def _location(rep, noise):
                    unsafe=int(theta > 0), theta=theta, test_mse=base + v * (linear + v))
 
 
-def _segment(rep, noise):
-    x, e = _draw(rep, noise, 1)
+def _segment(rep, noise, seed=SEED):
+    x, e = _draw(rep, noise, 1, seed)
     x0 = x[:, 0]
     y = 1 + .4 * e
     a, penalty = _ridge(y, (.32, .36, .40), (.72, .78))
@@ -203,7 +203,7 @@ def _segment(rep, noise):
                        test_mse=loss)
 
 
-def run(rep):
+def run(rep, *, seed=SEED):
     """Return flat rows for one independent repetition.
 
     Each error is approval and strict population unsafety. theta is the
@@ -215,6 +215,6 @@ def run(rep):
         raise ValueError("nonnegative integer replicate required")
     rows = []
     for noise in NOISES:
-        rows.extend(_location(rep, noise))
-        rows.extend(_segment(rep, noise))
+        rows.extend(_location(rep, noise, seed))
+        rows.extend(_segment(rep, noise, seed))
     return rows

@@ -10,7 +10,7 @@ import platform
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from fractions import Fraction as F
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 from time import perf_counter
 
@@ -19,6 +19,8 @@ for name in ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "OMP_NUM_THREADS"):
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "scripts")]
+
+from run_benchmark import SEED, SPLITS, TOTAL, add_options, validate_options
 
 import numpy as np
 from scipy.special import ndtr, stdtrit
@@ -37,12 +39,10 @@ from strategic_rc.stream_batch import score_cover, MODES
 NOISE = ["Gaussian", "t2.2", "t3", "t5", "Lognormal", "Pareto"]
 REAL = ["hcc", "credit", "acs"]
 BUDGET = [250, 500, 1000, 2000, 4000, 8000]
-SPLITS = [400, 800, 1400, 2000, 2800]
 RADII = [.125, .25, .375, .5, .75, 1, 1.5, 2, 3, 4, 8, 16, 32]
 GRID = [0., .02, .1, .25, .5, 1., 2.]
 EPS, ALPHA, N, NT = F(1,100), F(1,20), 2000, 512
 PROCS = ("fixed_sequence", "fallback", "holm", "e_holm")
-SEED = 26122702
 
 
 def copula(rng, n, d):
@@ -132,12 +132,12 @@ def location_tests(r, delta):
     return tests
 
 
-def one(spec):
+def one(spec, *, seed=SEED, splits=SPLITS):
     name, noise, d, rep, path = spec
     synth = name == "synthetic"
     extended = synth and d==20 and noise in ("Gaussian","t3","Lognormal")
     nmax = 8000 if extended else N
-    rng = np.random.default_rng([SEED,rep,d,NOISE.index(noise) if synth else 10+REAL.index(name)])
+    rng = np.random.default_rng([seed,rep,d,NOISE.index(noise) if synth else 10+REAL.index(name)])
     if synth:
         x,y,truth = sample(rng, NT+512+nmax+1600,d,noise)
         if len(np.unique(x[:,0]))!=len(x):
@@ -212,7 +212,7 @@ def one(spec):
     van = min(pool,key=minimax)
     vanilla = ExactSegment(tuple(map(F,van)),**options)
     qs = fit(512)
-    split_qs = [(t,fit(t)) for t in SPLITS] if extended else []
+    split_qs = [(t,fit(t)) for t in splits] if extended else []
     # All candidates, scores and orders are now fixed for every arm.
     w0 = risk(b0)
     w0test = risk(b0,population=False)
@@ -228,7 +228,7 @@ def one(spec):
                    pop_recovery=100*(w0-w)/(w0-best_pop) if synth and w0-best_pop>1e-10 else None,
                    reference_test=w0test,
                    valid=100*int(ok and not unsafe),approved=100*int(ok),labels=spent,
-                   paid=100*spent/n,reference=w0,best=best,queue=len(qs),**more)
+                   paid=100*spent/n,reference=w0,best=best,queue=more.get("split_queue",len(qs)),**more)
         rows.append(row)
         if name=="acs" and block=="main":
             for code in (41,53):
@@ -308,8 +308,8 @@ def one(spec):
                              approved=100*int(bool(hit)),labels=(hit or N) if qs else 0))
 
     for t,queue in split_qs:
-        n = 4000-t
-        stream2 = slice(NT+t,NT+4000)
+        n = TOTAL-t
+        stream2 = slice(NT+t,NT+TOTAL)
         if queue:
             m = queue[0].model
             interval = score_cover(m,x[stream2],y[stream2],4)
@@ -317,7 +317,7 @@ def one(spec):
         else:
             hit = None
         emit("split","ONS-Raw",np.array(m.candidate,float) if queue else b0,
-             bool(hit),(hit or n) if queue else 0,n,ratio=t/4000,split_queue=len(queue))
+             bool(hit),(hit or n) if queue else 0,n,ratio=t/TOTAL,split_queue=len(queue))
     cc,pp = ([current0],[peak0]) if qs else ([],[])
     for alt in qs[1:]:
         c,p = CoverAccount.replay(design(N),score_cover(alt.model,xv[:N],yv[:N],4),
@@ -334,10 +334,15 @@ def one(spec):
             emit("family",method,choice,bool(approved),paid,bad=bad,account=MODES[j])
     if extended:
         # Exploratory common-cap and longer-horizon replay on exactly the same splits.
-        if not qs:
-            raise ValueError("paired diagnostic requires a nonempty queue")
         for n in (2000,4000,8000):
-            for model,a,prefix,sd in ((q.model,b,"",q.score_std),(vanilla,van,"Vanilla-",vstd)):
+            models = [(vanilla,van,"Vanilla-",vstd)]
+            if qs:
+                models.insert(0,(q.model,b,"",q.score_std))
+            else:
+                for cap in (.5,.95):
+                    for method in ("ONS-Raw","EB-Raw","Naive-E"):
+                        emit("matched",method,b0,False,0,n,U=None,cap=cap)
+            for model,a,prefix,sd in models:
                 z = score_cover(model,xv[:n],yv[:n],4)
                 for cap in (.5,.95):
                     p = CoverAccount.matched_replay(z,cap=cap,proxy_sd=max(sd/float(model.U),1e-12))
@@ -345,8 +350,13 @@ def one(spec):
                         hit = first(path0>=20)
                         emit("matched",prefix+method,a,bool(hit),hit or n,n,U=float(model.U),cap=cap)
         n = 4000
-        for method,model,grid in (("Segment",q.model,(0,1,2,4,8,16)),("Rectangle",rect,(1,2,4,8))):
+        for method,model,grid in (("Segment",q.model if qs else None,(0,1,2,4,8,16)),
+                                  ("Rectangle",rect if qs else None,(1,2,4,8))):
             for parts in grid:
+                if model is None:
+                    rows.append(dict(**common,block="parts",n=n,method=method,parts=parts,
+                                     width=None,error=0,approved=0,labels=0))
+                    continue
                 z = score_cover(model,xv[:n],yv[:n],parts or 1,points=None if parts else [0,1])
                 hit = first(CoverAccount.replay(design(n),z)[1][0]>=20)
                 unsafe = worst>=0 if method=="Rectangle" else risk(b)>=1.01*w0
@@ -357,10 +367,10 @@ def one(spec):
     return rows
 
 
-def scaling(rep):
+def scaling(rep, *, seed=SEED):
     rows = []
     for d in (20,50,150,300):
-        rng = np.random.default_rng([SEED+1,rep,d])
+        rng = np.random.default_rng([seed+1,rep,d])
         x,y,_ = sample(rng,2524,d,"Gaussian")
         def objective(b):
             return eval_risk(x[512:1024]@b-y[512:1024],.2*(b[1:]@b[1:]))
@@ -427,7 +437,8 @@ def run(args):
     data = args.data.resolve()
     out.mkdir(exist_ok=False,parents=True)
     sources = [*sorted((ROOT/"src"/"strategic_rc").glob("*.py")),Path(__file__).resolve(),
-               Path(calibration.__file__).resolve(),ROOT/"scripts"/"download_data.py"]
+               Path(calibration.__file__).resolve(),ROOT/"scripts"/"download_data.py",
+               ROOT/"scripts"/"run_benchmark.py"]
     inputs = {k:digest(data/(k+".npz")) for k in REAL}
     for k in REAL:
         if inputs[k] != json.loads((data/(k+".json")).read_text("utf8"))["sha256"]:
@@ -435,8 +446,9 @@ def run(args):
     reps = 192
     jobs = [("synthetic",z,d,r,str(data)) for d in (20,50,150) for z in NOISE for r in range(reps)]
     jobs += [(k,"observed",0,r,str(data)) for k in REAL for r in range(reps)]
-    plan = dict(seed=SEED,training=NT,validation=512,verification=N,eps=float(EPS),alpha=float(ALPHA),
-                budgets=BUDGET,split_validation=SPLITS,radii=RADII,penalties=GRID,noise=NOISE,
+    plan = dict(seed=args.seed,calibration_seed=args.calibration_seed,split_total=TOTAL,training=NT,
+                validation=512,verification=N,eps=float(EPS),alpha=float(ALPHA),
+                budgets=BUDGET,split_validation=args.splits,radii=RADII,penalties=GRID,noise=NOISE,
                 reps=reps,calibration=4096,scaling=32,jobs=len(jobs),workers=args.workers,
                 data=inputs,sources={p.relative_to(ROOT).as_posix():digest(p) for p in sources},
                 versions=[platform.python_version(),np.__version__,scipy.__version__,numba.__version__])
@@ -466,10 +478,12 @@ def run(args):
                     print(name,j,round(perf_counter()-tic,1),flush=True)
     save("speed",[times])
     with ProcessPoolExecutor(args.workers) as ex:
-        save("trials",ex.map(one,jobs,chunksize=4))
-        save("calibration",ex.map(calibration.run,range(plan["calibration"]),chunksize=8))
+        trial = partial(one,seed=args.seed,splits=tuple(args.splits))
+        calibrate = partial(calibration.run,seed=args.calibration_seed)
+        save("trials",ex.map(trial,jobs,chunksize=4))
+        save("calibration",ex.map(calibrate,range(plan["calibration"]),chunksize=8))
     save("paired",[extra])
-    save("scaling",map(scaling,range(plan["scaling"])))
+    save("scaling",map(partial(scaling,seed=args.seed),range(plan["scaling"])))
     if any(digest(ROOT/p)!=h for p,h in plan["sources"].items()):
         raise RuntimeError("source changed during run")
     put(out/"receipt.json",dict(seconds=perf_counter()-tic,rows=counts,
@@ -481,5 +495,7 @@ if __name__=="__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--out",type=Path,required=True)
     cli.add_argument("--data",type=Path,required=True)
-    cli.add_argument("--workers",type=int,default=8)
-    run(cli.parse_args())
+    add_options(cli)
+    args = cli.parse_args()
+    validate_options(cli,args)
+    run(args)

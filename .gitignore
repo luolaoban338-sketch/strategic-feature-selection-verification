@@ -20,3 +20,5 @@ dist/
 .lake/
 *.olean
 *.ilean
+*.nbc
+*.nbi
