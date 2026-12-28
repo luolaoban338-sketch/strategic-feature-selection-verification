@@ -16,7 +16,7 @@ The [17 modules](lean/) verify selected mathematical results. The audit does not
 
 [Run the benchmark](scripts/run_benchmark.py) · [Prepare data](scripts/download_data.py) · [Analysis notebook](notebooks/Stage_II.ipynb) · [Python tests](tests/) · [中文说明](README.zh-CN.md)
 
-With Python 3.11 or later, install the dependencies once. Choose separate external directories for inputs, a new run and exported tables and figures.
+With Python 3.11 or later, install the dependencies once. Choose separate external directories for inputs, a new run and a new or empty report folder.
 
 ```bash
 python -m pip install -r requirements.txt
@@ -24,6 +24,8 @@ python -B -X utf8 scripts/run_benchmark.py --data ../sfs-data --run ../sfs-run -
 ```
 
 This command downloads and verifies the inputs, runs all four benchmarks and exports CSVs, LaTeX tables and vector figures. To inspect the implementation without downloading data or launching a study, run `python -B -X utf8 scripts/verify.py`. See [reproduction options and version history](STAGE_TWO.md) for the frozen v2 sources and the current numerical update.
+
+**Evidence status.** The [current code](STAGE_TWO.md#decision-audit) adds threshold rechecks, per-cell traces, family decisions and a larger matched comparison. Deterministic tests cover these changes. The [frozen v2](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/tree/ae4d984c363eb084225f33df60d86e4ad7102883) records support the earlier comparison only. The full study has not been rerun on this revision. Use the [comparison guide](STAGE_TWO.md#interpreting-comparisons) to separate approval, label use and deployed loss.
 
 ## Strategic risk certification
 

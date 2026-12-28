@@ -33,8 +33,8 @@ from strategic_rc.continuum import OffsetRectangle
 from strategic_rc.exact import ExactSegment
 from strategic_rc.search import RidgePath
 from strategic_rc.preprocessing import LockedClip
-from strategic_rc.selection import certifiable_candidates
-from strategic_rc.stream_batch import score_cover, MODES
+from strategic_rc.selection import certifiable_candidates, _score_profile as score_profile
+from strategic_rc.stream_batch import score_cover, resolve_family_value, MODES
 
 NOISE = ["Gaussian", "t2.2", "t3", "t5", "Lognormal", "Pareto"]
 REAL = ["hcc", "credit", "acs"]
@@ -75,36 +75,76 @@ def public(path, name):
 
 
 @lru_cache(None)
-def design(n,digits=16):
-    return Design(n,n//2,ALPHA,F(1,5),digits=digits)
+def design(n,digits=16,cap=F(1,2)):
+    return Design(n,n//2,ALPHA,F(1,5),c=cap,digits=digits)
+
+
+def fingerprint(*arrays):
+    """Stable order-sensitive ID for a model or the paid-stream design."""
+    h = hashlib.sha256()
+    for a in arrays:
+        v = np.asarray(a,dtype="<f8")
+        h.update(str(v.shape).encode("ascii"))
+        h.update(v.tobytes(order="C"))
+    return h.hexdigest()
+
+
+def matched_arms(n, cells, sd):
+    """Settle both caps on one precomputed cover. No validation or fitting here."""
+    for cap in (F(1,2), F(19,20)):
+        if cells is not None:
+            _, peaks = CoverAccount.replay(design(n,cap=cap),cells[:,:,:n],
+                                           proxy_sd=sd,static_cap=cap)
+        for j,method in enumerate(MODES):
+            hit = first(peaks[j]>=20) if cells is not None else None
+            yield float(cap),method,bool(hit),(hit or n) if cells is not None else 0
 
 
 def first(signal):
     return int(signal.argmax())+1 if signal.any() else None
 
 
-def family(curr, peaks, proc):
-    """Stop at the first nonempty decision. Exact arithmetic near the boundary."""
+def family(curr, peaks, proc, *, screens=None, resolve=None):
+    """First nonempty decision, including all simultaneous rejections.
+
+    All four rules are monotone in the evidence. Upper screens can request
+    a prefix recheck but only certified lower bounds enter the decision.
+    """
     m = len(curr)
+    if (screens is None) != (resolve is None):
+        raise ValueError("upper screens require a lower-bound resolver")
+    use_peaks = proc!="e_holm"
+    observed = peaks if use_peaks else curr
+    high = observed if screens is None else screens[int(use_peaks)]
     if proc == "fixed_sequence":
-        possible = peaks[0] >= 20
+        possible = high[0] >= 20
     elif proc == "holm":
-        possible = peaks.max(0) >= 20*m
+        possible = high.max(0) >= 20*m
     elif proc == "fallback":
         # Initial weights 1/2 at head, rest split equally. Forward to next.
         weights = [F(1)] if m == 1 else [F(1,2)] + [F(1,2*(m-1))]*(m-1)
         graph = [[int(j==i+1) for j in range(m)] for i in range(m)]
-        possible = (peaks >= np.array([float(20/w) for w in weights])[:,None]).any(0)
+        possible = (high >= np.array([float(20/w) for w in weights])[:,None]).any(0)
+    elif proc=="e_holm":
+        possible = high.max(0) >= 20
     else:
-        assert proc == "e_holm"
-        possible = curr.max(0) >= 20+np.maximum(0,20-curr).sum(0)-1e-10
+        raise ValueError("unknown procedure")
+
+    def decide(values):
+        if not use_peaks:
+            return mt.e_holm(values,ALPHA)
+        opts = (weights,graph) if proc == "fallback" else ()
+        return getattr(mt,proc)(tuple(1/z for z in values),ALPHA,*opts)
+
     for i in np.flatnonzero(possible):
-        if proc == "e_holm":
-            take = mt.e_holm(tuple(map(F,curr[:,i])), ALPHA)
-        else:
-            p = tuple(1/F(z) for z in peaks[:,i])
-            opts = (weights,graph) if proc == "fallback" else ()
-            take = getattr(mt,proc)(p,ALPHA,*opts)
+        lower = tuple(map(F,observed[:,i]))
+        take = decide(lower)
+        if screens is not None:
+            # Above this value even the smallest initial weight passes.
+            # Capping for this comparison also handles an infinite upper screen.
+            upper = tuple(F(min(40*m,z)) for z in high[:,i])
+            if take != decide(upper):
+                take = decide(tuple(max(z,resolve(k,int(i),use_peaks)) for k,z in enumerate(lower)))
         if take:
             return take, int(i)+1
     return (), curr.shape[1]
@@ -112,6 +152,24 @@ def family(curr, peaks, proc):
 
 def eval_risk(resid, shift, var=0.):
     return max(float(np.mean((resid+t)**2))+var for t in (0,shift))
+
+
+def reference_diagnostics(pool,b0,van,minimax,test_risk,population=None,endpoint=None):
+    """Offline references only. The same validation minimizer passes the
+    worst-risk constraint iff a feasible fit exists, since b0 is immutable.
+    Oracle information never enters the queue, stakes or approval rules.
+    """
+    ok = minimax(van) < (1+float(EPS))*minimax(b0)
+    deployed = van if ok else b0
+    target = population if population is not None else test_risk
+    record = dict(gated_selected=int(ok),gated_W=test_risk(deployed),
+                  gated_error=int(ok and target(deployed)>=(1+float(EPS))*target(b0)),
+                  oracle_endpoint=None,oracle_worst=None)
+    if population is not None:
+        options = [b0,*pool]
+        record.update(oracle_endpoint=min(map(endpoint,options)),
+                      oracle_worst=min(map(population,options)))
+    return record
 
 
 def location_tests(r, delta):
@@ -190,12 +248,13 @@ def one(spec, *, seed=SEED, splits=SPLITS):
     if synth:
         cov = 2/np.pi*np.arcsin(.125)
 
-    def risk(b, scale=1., group=None, population=True):
+    def risk(b, scale=1., group=None, population=True, *, endpoint=False):
         u = scale*(b@g@b)
         if synth and population:
             e = -truth.copy()
             e[idx] += b[1:]
-            return eval_risk(b[0],u,.45**2+(1/3-cov)*(e@e)+cov*e.sum()**2)
+            variance = .45**2+(1/3-cov)*(e@e)+cov*e.sum()**2
+            return (b[0]+u)**2+variance if endpoint else eval_risk(b[0],u,variance)
         v = x[test]@b-y[test]
         return eval_risk(v if group is None else v[groups[test]==group],u)
 
@@ -218,17 +277,29 @@ def one(spec, *, seed=SEED, splits=SPLITS):
     w0test = risk(b0,population=False)
     best = min(w0test,min(risk(b,population=False) for b in pool))
     best_pop = min(w0,min(map(risk,pool)))
+    @lru_cache(None)
+    def stream_id(start,n):
+        return fingerprint(x[start:start+n],y[start:start+n])
+
+    def candidate_id(b):
+        return fingerprint(idx,g,b0,b)
+
     def emit(block,method,b,ok,spent,n=N,*,bad=None,**more):
         out = b if ok else b0
         w = risk(out)
         unsafe = bool(w >= 1.01*w0)
+        vanilla_arm = method.startswith("Vanilla-") or method in ("Nominal","Minimax")
+        count = more.get("split_queue",1 if vanilla_arm else len(qs))
+        start = NT+TOTAL-n if block=="split" else val.stop
+        cid = candidate_id(b) if count and (block!="family" or ok) else None
         row = dict(**common,block=block,method=method,n=n,error=int(ok and unsafe) if bad is None else int(bad),
                    W=risk(out,population=False),population_W=w if synth else None,
                    recovery=100*(w0test-risk(out,population=False))/(w0test-best) if w0test-best>1e-10 else None,
                    pop_recovery=100*(w0-w)/(w0-best_pop) if synth and w0-best_pop>1e-10 else None,
                    reference_test=w0test,
                    valid=100*int(ok and not unsafe),approved=100*int(ok),labels=spent,
-                   paid=100*spent/n,reference=w0,best=best,queue=more.get("split_queue",len(qs)),**more)
+                   paid=100*spent/n,reference=w0,best=best,queue=count,
+                   candidate_id=cid,stream_id=stream_id(start,n),**more)
         rows.append(row)
         if name=="acs" and block=="main":
             for code in (41,53):
@@ -238,21 +309,27 @@ def one(spec, *, seed=SEED, splits=SPLITS):
                     rows.append(dict(**common,block="state",method=method,group=code,
                                      scale=factor,W=a,error=int(ok and a>=1.01*r),reference=r))
     emit("main","Nominal",nom,True,0)
-    emit("main","Minimax",van,True,0)
+    refs = reference_diagnostics(pool,b0,van,minimax,partial(risk,population=False),
+                                 risk if synth else None,partial(risk,endpoint=True) if synth else None)
+    emit("main","Minimax",van,True,0,**refs)
     stream = slice(val.stop,val.stop+nmax)
     xv,yv = x[stream],y[stream]
-    vvals = score_cover(vanilla,xv[:N],yv[:N],4)
-    vstd = max(((x[val]@van-y[val]+t)**2-1.01*(x[val]@b0-y[val])**2).std()
-               for t in (0,van@g@van))
-    _,vp = CoverAccount.replay(design(N),vvals,proxy_sd=max(vstd/float(vanilla.U),1e-12))
+    vvals = score_cover(vanilla,xv,yv,4)
+    vstd = score_profile(x[val]@van-y[val],float(vanilla._dd),
+                         x[val]@b0-y[val],0.,float(EPS))[1]
+    van_sd = max(vstd/float(vanilla.U),1e-12)
+    _,vp = CoverAccount.replay(design(N),vvals[:,:,:N],proxy_sd=van_sd)
     for j in (0,2):
         hit = first(vp[j]>=20)
-        emit("main","Vanilla-"+MODES[j],van,bool(hit),hit or N,U=float(vanilla.U))
+        emit("main","Vanilla-"+MODES[j],van,bool(hit),hit or N,U=float(vanilla.U),
+             proxy_sd=van_sd,cap=.5)
 
     b = np.array(qs[0].proposal.coefficients) if qs else b0
     diagnostic = {}
+    cells = cert_sd = None
     if qs:
         q = qs[0]
+        cert_sd = max(q.score_std/float(q.model.U),1e-12)
         diagnostic = dict(U=float(q.model.U),D=float(q.D),tau=float(q.tau),required=q.n_req,gap=q.gap,
                           safe=int(risk(b)<1.01*w0))
         cells = score_cover(q.model,xv,yv,4)
@@ -263,14 +340,15 @@ def one(spec, *, seed=SEED, splits=SPLITS):
         emit("main",k1,b,ok,N if qs else 0)
     for n in BUDGET if extended else [N]:
         if qs:
-            current,peak = CoverAccount.replay(design(n),cells[:,:,:n],
-                                               proxy_sd=max(q.score_std/float(q.model.U),1e-12))
+            paths = CoverAccount.replay(design(n),cells[:,:,:n],proxy_sd=cert_sd,enclosures=n==N)
+            current,peak = paths[:2]
             if n==N:
-                current0,peak0 = current,peak
+                primary = paths
         for j,method in enumerate(MODES):
             hit = first(peak[j]>=20) if qs else None
             for block in (["main"] if n==N else [])+(["power"] if extended else []):
-                emit(block,method,b,bool(hit),(hit or n) if qs else 0,n,**diagnostic)
+                emit(block,method,b,bool(hit),(hit or n) if qs else 0,n,proxy_sd=cert_sd,
+                     cap=.95 if method=="Naive-E" else .5,**diagnostic)
     for parts in ([0,1,2,4,8,16] if synth else [0]):
         hit,width = None,None
         if qs:
@@ -318,37 +396,35 @@ def one(spec, *, seed=SEED, splits=SPLITS):
             hit = None
         emit("split","ONS-Raw",np.array(m.candidate,float) if queue else b0,
              bool(hit),(hit or n) if queue else 0,n,ratio=t/TOTAL,split_queue=len(queue))
-    cc,pp = ([current0],[peak0]) if qs else ([],[])
+    queue_cells = [cells[:,:,:N]] if qs else []
+    queue_paths = [primary] if qs else []
     for alt in qs[1:]:
-        c,p = CoverAccount.replay(design(N),score_cover(alt.model,xv[:N],yv[:N],4),
-                                 proxy_sd=max(alt.score_std/float(alt.model.U),1e-12))
-        cc.append(c)
-        pp.append(p)
+        queue_cells.append(score_cover(alt.model,xv[:N],yv[:N],4))
+        queue_paths.append(CoverAccount.replay(design(N),queue_cells[-1],enclosures=True,
+                            proxy_sd=max(alt.score_std/float(alt.model.U),1e-12)))
+    queue_ids = [candidate_id(q0.proposal.coefficients) for q0 in qs]
+    nulls = [i for i,q0 in enumerate(qs) if risk(np.array(q0.proposal.coefficients))>=1.01*w0]
     for j in (0,1,2,4):
-        cs,ps = (np.array([z[j] for z in a0]) for a0 in (cc,pp))
+        if qs:
+            cs,ps,uc,up = (np.array([z[t][j] for z in queue_paths]) for t in range(4))
+            def resolve(k,i,use_peaks,row=j):
+                return resolve_family_value(design(N),queue_cells[k],row,i,peaks=use_peaks)
         for method in PROCS:
-            decisions,paid = family(cs,ps,method) if qs else ((),0)
+            decisions,paid = family(cs,ps,method,screens=(uc,up),resolve=resolve) if qs else ((),0)
             approved = [qs[i].proposal for i in decisions]
             choice = np.array(min(approved,key=lambda a:a.score).coefficients) if approved else b0
             bad = any(risk(np.array(a.coefficients))>=1.01*w0 for a in approved)
-            emit("family",method,choice,bool(approved),paid,bad=bad,account=MODES[j])
+            emit("family",method,choice,bool(approved),paid,bad=bad,account=MODES[j],
+                 queue_ids=json.dumps(queue_ids),null_indices=json.dumps(nulls),
+                 rejected_indices=json.dumps(decisions),cap=.5)
+    for n in BUDGET if extended else [N]:
+        for prefix,coef,cover,sd,U in (("",b,cells,cert_sd,diagnostic.get("U")),
+                                       ("Vanilla-",van,vvals,van_sd,float(vanilla.U))):
+            for cap,method,ok,spent in matched_arms(n,cover,sd):
+                emit("fair",prefix+method,coef,ok,spent,n,U=U,cap=cap,proxy_sd=sd)
+                if extended and n>=2000 and method in ("ONS-Raw","EB-Raw","Naive-E"):
+                    rows.append(dict(rows[-1],block="matched"))
     if extended:
-        # Exploratory common-cap and longer-horizon replay on exactly the same splits.
-        for n in (2000,4000,8000):
-            models = [(vanilla,van,"Vanilla-",vstd)]
-            if qs:
-                models.insert(0,(q.model,b,"",q.score_std))
-            else:
-                for cap in (.5,.95):
-                    for method in ("ONS-Raw","EB-Raw","Naive-E"):
-                        emit("matched",method,b0,False,0,n,U=None,cap=cap)
-            for model,a,prefix,sd in models:
-                z = score_cover(model,xv[:n],yv[:n],4)
-                for cap in (.5,.95):
-                    p = CoverAccount.matched_replay(z,cap=cap,proxy_sd=max(sd/float(model.U),1e-12))
-                    for method,path0 in zip(("ONS-Raw","EB-Raw","Naive-E"),p):
-                        hit = first(path0>=20)
-                        emit("matched",prefix+method,a,bool(hit),hit or n,n,U=float(model.U),cap=cap)
         n = 4000
         for method,model,grid in (("Segment",q.model if qs else None,(0,1,2,4,8,16)),
                                   ("Rectangle",rect if qs else None,(1,2,4,8))):
@@ -396,7 +472,11 @@ def scaling(rep, *, seed=SEED):
 
 
 def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    h = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda:stream.read(1<<20),b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def put(path, val):
@@ -433,13 +513,20 @@ def run(args):
     import calibration
     import numba
     import scipy
+    from importlib.metadata import version
     out = args.out.resolve()
     data = args.data.resolve()
-    out.mkdir(exist_ok=False,parents=True)
+    if (out.is_relative_to(ROOT) or out.is_relative_to(data) or
+            any((p/k).exists() for p in out.parents
+                for k in ("protocol.json","receipt.json","trials.csv","paired.csv"))):
+        raise ValueError("use a new run directory outside the repository, inputs and prior runs")
     sources = [*sorted((ROOT/"src"/"strategic_rc").glob("*.py")),Path(__file__).resolve(),
                Path(calibration.__file__).resolve(),ROOT/"scripts"/"download_data.py",
-               ROOT/"scripts"/"run_benchmark.py"]
+               ROOT/"scripts"/"run_benchmark.py",ROOT/"scripts"/"plot_stage2.py",
+               ROOT/"scripts"/"summarize_stage2.py",ROOT/"notebooks"/"Stage_II.ipynb",
+               ROOT/"requirements.txt",ROOT/"requirements-advanced.txt",ROOT/"constraints-stage2.txt"]
     inputs = {k:digest(data/(k+".npz")) for k in REAL}
+    metadata = {k:digest(data/(k+".json")) for k in REAL}
     for k in REAL:
         if inputs[k] != json.loads((data/(k+".json")).read_text("utf8"))["sha256"]:
             raise ValueError("Input hash mismatch")
@@ -450,21 +537,33 @@ def run(args):
                 validation=512,verification=N,eps=float(EPS),alpha=float(ALPHA),
                 budgets=BUDGET,split_validation=args.splits,radii=RADII,penalties=GRID,noise=NOISE,
                 reps=reps,calibration=4096,scaling=32,jobs=len(jobs),workers=args.workers,
-                data=inputs,sources={p.relative_to(ROOT).as_posix():digest(p) for p in sources},
+                data=inputs,metadata=metadata,common_caps=[.5,.95],accounts=MODES,
+                reference_diagnostics=True,
+                packages={k:version(k) for k in ("numpy","scipy","numba","llvmlite","pandas","matplotlib")},
+                sources={p.relative_to(ROOT).as_posix():digest(p) for p in sources},
                 versions=[platform.python_version(),np.__version__,scipy.__version__,numba.__version__])
+    out.mkdir(exist_ok=False,parents=True)
     put(out/"protocol.json",plan)
     tic = perf_counter()
     times = speed()
     counts = {}
     extra = []
-    def save(name,it):
+    def save(name,it,fair_file=None):
+        fair_writer = None
         with (out/(name+".csv")).open("x",encoding="utf8",newline="") as f:
             writer = None
             for j,batch in enumerate(it):
                 if name=="trials":
+                    fair_batch = [r for r in batch if r["block"]=="fair"]
+                    if fair_batch:
+                        if fair_writer is None:
+                            fair_writer = csv.DictWriter(fair_file,sorted(fair_batch[0]))
+                            fair_writer.writeheader()
+                        fair_writer.writerows(fair_batch)
+                        counts["fair"] = counts.get("fair",0)+len(fair_batch)
                     extra.extend(row for row in batch if row["block"]=="matched" or
                                  (row["block"]=="parts" and row["n"]==4000))
-                    batch = [row for row in batch if row["block"]!="matched" and
+                    batch = [row for row in batch if row["block"] not in ("matched","fair") and
                              not (row["block"]=="parts" and row["n"]==4000)]
                 if writer is None:
                     keys = sorted(set().union(*(r.keys() for r in batch)))
@@ -480,12 +579,16 @@ def run(args):
     with ProcessPoolExecutor(args.workers) as ex:
         trial = partial(one,seed=args.seed,splits=tuple(args.splits))
         calibrate = partial(calibration.run,seed=args.calibration_seed)
-        save("trials",ex.map(trial,jobs,chunksize=4))
+        with (out/"fair.csv").open("x",encoding="utf8",newline="") as fair_file:
+            save("trials",ex.map(trial,jobs,chunksize=4),fair_file)
         save("calibration",ex.map(calibrate,range(plan["calibration"]),chunksize=8))
     save("paired",[extra])
     save("scaling",map(partial(scaling,seed=args.seed),range(plan["scaling"])))
     if any(digest(ROOT/p)!=h for p,h in plan["sources"].items()):
         raise RuntimeError("source changed during run")
+    for ext,ref in ((".npz",inputs),(".json",metadata)):
+        if any(digest(data/(k+ext))!=h for k,h in ref.items()):
+            raise RuntimeError("input changed during run")
     put(out/"receipt.json",dict(seconds=perf_counter()-tic,rows=counts,
                                sha256={p.name:digest(p) for p in out.iterdir() if p.is_file()}))
     print(counts,flush=True)

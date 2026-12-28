@@ -4,13 +4,15 @@ The benchmark selects ridge supports and penalties, verifies a frozen queue on f
 
 ## Run all four benchmarks
 
-Use Python 3.11 or later with the dependencies below. From the repository root, replace the three example paths with external storage. Use a **new** run directory. The downloader replaces the prepared arrays in the specified data directory after checking the upstream inputs.
+Use Python 3.11 or later with the dependencies below. From the repository root choose separate external paths for inputs, a **new** run and a **new or empty** report folder. Reserve the sibling `<run>-cache` for temporary files. The downloader verifies the pinned raw bytes, prepares arrays in temporary storage and compares existing arrays and metadata before reuse. Incomplete or conflicting inputs stop the run. Keep previous runs and their subdirectories separate.
 
 ```bash
 python -m pip install -r requirements.txt
 python -B -X utf8 scripts/verify.py
 python -B -X utf8 scripts/run_benchmark.py --data /data/sfs --run /runs/sfs-replica --out /reports/sfs --workers 8 --seed 26122702 --calibration-seed 730519 --splits 400 800 1400 2000 2800
 ```
+
+For the direct dependency versions used for verification on Python 3.14.6, use `python -m pip install -r requirements.txt -c constraints-stage2.txt` in a fresh environment. The [constraints](constraints-stage2.txt) record package versions. System libraries, BLAS, hardware and timing can vary.
 
 The [driver](scripts/run_benchmark.py) takes the following options. The earlier `scripts/reproduce_stage2.py` spelling is an alias. The [worker script](scripts/run_benchmarks.py) accepts prepared inputs and performs the benchmark step alone.
 
@@ -31,15 +33,40 @@ python -B scripts/summarize_stage2.py --run /runs/sfs-replica --out /reports/sfs
 python -B scripts/plot_stage2.py --run /runs/sfs-replica --out /reports/sfs
 ```
 
-Alternatively, open the [analysis notebook](notebooks/Stage_II.ipynb) in Jupyter with the same Python environment and a new export directory. It reads an existing run without fitting. The four figures cover calibration, approval and stopping, selection and budget allocation, and cost resolution and scaling. The main tables report deployment and family decisions. The common-cap table includes all three deadlines. The full matched summary also reports deployed risk, recovery and label use.
+Alternatively, open the [analysis notebook](notebooks/Stage_II.ipynb) in Jupyter with the same Python environment. Set `SFS_STAGE2_RUN` to a completed run and `SFS_STAGE2_OUT` to a nonexistent export directory. It regenerates the four figures, a preview, tables and paired summaries without fitting. The notebook needs an existing local run. Original split files and upstream data are outside this repository.
 
 ## Version history and interpretation
 
 The [frozen v2 source tree](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/tree/ae4d984c363eb084225f33df60d86e4ad7102883) preserves the implementation used for the original runs. In a separate checkout of that revision use its `scripts/reproduce_stage2.py` with the four path and worker arguments. It has fixed seeds and allocations.
 
-The current replay tracks the largest squared scores separately from the remaining sum. Subtracting a large saturated square from the total could previously obscure a crossing. A [deterministic test](tests/test_stream_batch.py) checks that the example now matches the rational first crossing at observation 48. The benchmark still uses conservative binary64 enclosures. The correction has been tested on fixtures. Its effect on full experiments has not been measured.
+The current code has deterministic tests and a reporting replay on existing v2 records. The impact of the new settlement and expanded controls on study outcomes remains unmeasured. Runtime measurements from v2 refer to its original implementation.
 
 In split rows, `queue` now records the queue used for that allocation. Use `split_queue` when reading v2 split rows. Empty selected queues count as fallback with zero labels in the matched analysis. The shift panel reports strict violations only. At equality a decision can count as approval while contributing zero to that panel. The main test includes equality in its null.
+
+## Decision audit
+
+For each closed cell C and cost G in C the relevant process is indexed by **both** G and C. At a shared endpoint different cells may use different past feedback. For a fixed witness cost, designate its first containing cell in the locked order. Its lower capital remains below the wealth of that same cost and cell. Ordinary approvals require the minimum of the within-cell peaks to pass. Closed e-Holm uses the minimum of simultaneous current capitals per candidate. Its intersection tests use the mean of those values at a common look.
+
+The [replay](src/strategic_rc/stream_batch.py) accepts binary64 observations and normalized intervals. Use rational accounts for exact non-binary inputs. It keeps extreme squares separate from the residual sum. Constant segment scores and numerically ill-conditioned rows use rational score arithmetic before rounding outwards. ONS and EB commit floating-point bets from past information. Naive-E uses the exact locked rate from `direct_plan` subject to the selected cap.
+
+Two directed passes bracket the conservative statistic. A straddled benchmark threshold requests a prefix recheck using the original intervals and actions. ONS, EB and static products use rational arithmetic. Historical and composite paths use certified rational lower bounds at the design precision. A discrepancy between possible and certified family decisions also triggers a recheck, including transferred Fallback thresholds. Upper screens and numerical tolerances never authorize a rejection. Outward score rounding, conservative cost cells and finite precision may still postpone passage relative to an ideal exact-cost process.
+
+For an audit, call `CoverAccount.replay(plan, cells, proxy_sd=sd, trace=records.append)` with an empty list named `records`. Each record identifies the cell and modes, score endpoints, committed actions or stake intervals, lower wealth before and after rechecking, upper screens, peaks and a Boolean `refined` mask. Trace collection is off by default. See [first passage](tests/test_stream_batch.py), [boundary and underflow](tests/test_replay_decisions.py), [score precision](tests/test_score_cover_precision.py), [traces](tests/test_replay_trace.py) and [family and driver tests](tests/test_benchmark_drivers.py).
+
+## Interpreting comparisons
+
+| Records | Comparison and scope |
+|---|---|
+| Native main and power | Original Naive-E starts at the first pair and retunes its fixed stake for each budget. Its cap is 0.95. The adaptive cap is 0.50. These contrasts include the cap difference. |
+| Matched | Both selectors and three accounts at each common cap, for 2,000, 4,000 and 8,000 pairs in three synthetic strata. This exploratory subset is also available in v2. |
+| New `fair.csv` | Both selectors × six accounts × caps 0.50 and 0.95 on each main split. The three extended strata also have the full grid at all six deadlines. Historical accounts retain the paid pilot. A shared cap does not impose a shared waiting period. |
+| New reference diagnostics | A validation-gated minimax fit falls back if even the minimum validation worst risk fails the strict tolerance. Synthetic population oracles minimize risk at the declared end cost and worst risk separately over the trained pool plus incumbent. These offline references never set a decision. Public rows have no population oracle. |
+
+The [summary](scripts/summarize_stage2.py) checks the complete comparator grid, overlap of native and common-cap decisions, labels and fallback risk. New records include ordered stream and model fingerprints, queue membership, null indices and every rejected index. v2 permits only checks on fields it recorded. The family stops at the first nonempty rejection set, chooses its least validation-risk member and counts an error if **any** rejection is unsafe.
+
+Use `paired_effects.csv` and `paired_effects_by_stratum.csv` for A minus B contrasts. Approval and recovery use percentage points. Positive W differences mean higher loss. Each paired estimate uses both outcomes on the same split before taking means and standard errors. Synthetic strata have equal weight. Missing recovery denominators retain their own counts. Compare the same strata across budgets, since the main 2,000-pair population is broader. `shift_null.csv` gives strict and inclusive error counts separately. Uncertainty estimates are descriptive and the matched splits are reused.
+
+The [population calculators](src/strategic_rc/power.py) separate sufficient historical detection conditions from a constraint on achievable power. For a fixed witness with conditional mean gain Δ ≥ 0, upper score bound U, predictable normalized stakes bounded by c and m mandatory zero bets, dividing the raw wealth after k active steps by (1 + cΔ/U)^k gives a nonnegative supermartingale. Clipping can only lower same-bet wealth. Hence `betting_power_ceiling` bounds passage by min(1, α(1 + cΔ/U)^(n−m)). A mixture uses only the waiting period shared by all components. Validation estimates cannot establish this population bound. With exogenous cost coverage at least 1−η and conditional error at most α on coverage, `covered_cost_error` returns η + (1−η)α. The benchmark does not estimate a cost confidence set.
 
 ## Design
 

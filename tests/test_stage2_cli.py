@@ -113,3 +113,47 @@ def test_report_cannot_replace_source_files(cli, tmp_path, location):
                "--out", tmp_path / location)
     assert exc.value.code == 2
     launch.assert_not_called()
+
+
+@pytest.mark.parametrize("target", ["out", "out/old.csv", "run-cache/protocol.json",
+                                    "data/protocol.json", "run-cache/receipt.json"])
+def test_stale_paths_rejected_before_downloading(cli, tmp_path, target):
+    invoke, launch = cli
+    dest = tmp_path / target
+    dest.parent.mkdir(exist_ok=True)
+    dest.write_bytes(b"existing record")
+    with pytest.raises(SystemExit) as exc:
+        invoke("--data", tmp_path / "data", "--run", tmp_path / "run", "--out", tmp_path / "out")
+    assert exc.value.code == 2
+    assert dest.read_bytes() == b"existing record"
+    launch.assert_not_called()
+
+
+def test_temporary_directory_cannot_alias_inputs(cli, tmp_path):
+    invoke, launch = cli
+    with pytest.raises(SystemExit) as exc:
+        invoke("--data", tmp_path / "run-cache", "--run", tmp_path / "run", "--out", tmp_path / "out")
+    assert exc.value.code == 2
+    launch.assert_not_called()
+
+
+def test_windows_process_limit(cli, tmp_path, monkeypatch):
+    invoke, launch = cli
+    monkeypatch.setattr(sys, "platform", "win32")
+    with pytest.raises(SystemExit) as exc:
+        invoke("--data", tmp_path / "data", "--run", tmp_path / "run",
+               "--out", tmp_path / "out", "--workers", "62")
+    assert exc.value.code == 2
+    launch.assert_not_called()
+
+
+def test_missing_report_dependency_rejected_before_download(tmp_path, monkeypatch):
+    monkeypatch.setattr("importlib.util.find_spec", lambda name: None if name == "pandas" else True)
+    launch = Mock()
+    monkeypatch.setattr(subprocess, "run", launch)
+    monkeypatch.setattr(sys, "argv", [str(DRIVER), "--data", str(tmp_path / "data"),
+                                      "--run", str(tmp_path / "run"), "--out", str(tmp_path / "out")])
+    with pytest.raises(SystemExit) as exc:
+        runpy.run_path(str(DRIVER))["main"]()
+    assert exc.value.code == 2
+    launch.assert_not_called()

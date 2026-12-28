@@ -1,6 +1,7 @@
 """Prepare the Stage II inputs, run the benchmark and export figures and tables."""
 
 import argparse
+from importlib.util import find_spec
 import os
 from pathlib import Path
 import subprocess
@@ -26,6 +27,8 @@ def add_options(parser):
 def validate_options(parser, args):
     if args.workers < 1 or min(args.seed, args.calibration_seed) < 0:
         parser.error("Use a positive worker count and nonnegative seeds.")
+    if sys.platform == "win32" and args.workers > 61:
+        parser.error("Windows ProcessPoolExecutor supports at most 61 workers.")
     if (list(args.splits) != sorted(set(args.splits))
             or not 1 <= args.splits[0] <= args.splits[-1] <= TOTAL - 2):
         parser.error("Validation counts must increase strictly from 1 through 3998.")
@@ -36,23 +39,34 @@ def main():
                                      formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     parser.add_argument("--data", type=Path, required=True, help="external input cache")
     parser.add_argument("--run", type=Path, required=True, help="new external run directory")
-    parser.add_argument("--out", type=Path, required=True, help="external report directory")
+    parser.add_argument("--out", type=Path, required=True, help="new or empty external report directory")
     parser.add_argument("--offline", action="store_true", help="use the existing raw cache")
     add_options(parser)
     args = parser.parse_args()
     validate_options(parser, args)
-    paths = tuple(d.resolve() for d in (args.data, args.run, args.out))
-    data, run, out = paths
+    data, run, out = (d.resolve() for d in (args.data, args.run, args.out))
+    cache = run.with_name(run.name + "-cache").resolve() if run.name else run
+    paths = data, run, out, cache
     if run.exists() or any(d.is_relative_to(ROOT) for d in paths):
         parser.error("Use external paths and a new run directory.")
-    if len(set(paths)) != 3 or any(x.is_relative_to(y) for x in paths for y in paths if x != y):
-        parser.error("Keep the input, run and report directories separate.")
-    if (out / "receipt.json").exists() or (data / "receipt.json").exists():
-        parser.error("A completed run cannot be used as a data or export directory.")
-    cache = run.parent / (run.name + "-cache")
+    if len(set(paths)) != len(paths) or any(x.is_relative_to(y) for x in paths for y in paths if x != y):
+        parser.error("Keep inputs, run, exports and the sibling <run>-cache separate.")
+    for path in paths:
+        if path.exists() and not path.is_dir():
+            parser.error(f"Expected a directory at {path}")
+        for parent in (path, *path.parents):
+            if any((parent / marker).exists() for marker in ("protocol.json", "receipt.json", "trials.csv")):
+                parser.error(f"Keep all destinations outside previous runs, including {parent}")
+    if out.exists() and any(out.iterdir()):
+        parser.error("Use a new or empty report directory to avoid mixing results.")
+    required = ("numpy", "scipy", "numba", "pandas", "matplotlib")
+    missing = [name for name in required if find_spec(name) is None]
+    if missing:
+        parser.error(f"Missing {', '.join(missing)}. Install requirements.txt first.")
     cache.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, NUMBA_CACHE_DIR=str(cache / "numba"), MPLCONFIGDIR=str(cache / "mpl"),
                TEMP=str(cache), TMP=str(cache), TMPDIR=str(cache))
+    env.pop("PYTHONOPTIMIZE", None)  # Keep worker and export assertions enabled.
 
     def launch(name, *params):
         subprocess.run([sys.executable, "-B", "-X", "utf8", ROOT / "scripts" / name, *params],

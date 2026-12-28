@@ -1,5 +1,6 @@
 """Offline checks of public data conventions. No survey records are required."""
 from io import BytesIO
+import json
 from pathlib import Path
 import runpy
 from zipfile import ZipFile
@@ -61,3 +62,46 @@ def test_cached_release_is_hash_checked_before_parsing():
         DATA["acquire"](directory, url, "0" * 64, None, offline=True)
     with pytest.raises(FileNotFoundError):
         DATA["acquire"](directory, url + ".absent", "0" * 64, None, offline=True)
+
+
+def test_loader_never_writes_into_an_existing_run(tmp_path):
+    (tmp_path / "protocol.json").write_bytes(b"{}")
+    with pytest.raises(ValueError, match="experiment runs"):
+        DATA["build"]("credit", tmp_path / "new", offline=True)
+    assert not (tmp_path / "new").exists()
+
+
+def test_prepared_data_conflict_and_reuse(tmp_path):
+    prepared = tmp_path / "inputs"
+    prepared.mkdir()
+    matrix = tmp_path / "small.npz"
+    meta = tmp_path / "small.json"
+    saved = prepared / matrix.name
+    sidecar = prepared / meta.name
+
+    def store(val, version):
+        np.savez_compressed(matrix, X=np.array([val]))
+        report = dict(sha256=DATA["sha"](matrix), script_sha256=version, source="fixture")
+        meta.write_text(json.dumps(report), encoding="utf8")
+        return DATA["_store"](matrix, meta, prepared, report)
+
+    first = store(2, "first")
+    original = saved.read_bytes(), sidecar.read_bytes()
+    assert store(2, "newer") == first
+    with pytest.raises(ValueError, match="Prepared arrays changed"):
+        store(3, "newer")
+    assert (saved.read_bytes(), sidecar.read_bytes()) == original
+    saved.write_bytes(b"interrupted")
+    with pytest.raises(ValueError, match="Conflicting"):
+        store(2, "first")
+    assert saved.read_bytes() == b"interrupted"
+    assert sidecar.read_bytes() == original[1]
+
+
+def test_unpaired_input_is_never_replaced(tmp_path):
+    folder = tmp_path / "existing"
+    folder.mkdir()
+    (folder / "credit.npz").write_bytes(b"unrelated")
+    with pytest.raises(ValueError, match="Incomplete"):
+        DATA["_store"](tmp_path / "credit.npz", tmp_path / "credit.json", folder, {})
+    assert (folder / "credit.npz").read_bytes() == b"unrelated"

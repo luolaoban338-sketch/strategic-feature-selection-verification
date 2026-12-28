@@ -59,6 +59,7 @@ def verify_manifest():
             "pyproject.toml",
             "requirements.txt",
             "requirements-advanced.txt",
+            "constraints-stage2.txt",
         ]
     )
     for name in public:

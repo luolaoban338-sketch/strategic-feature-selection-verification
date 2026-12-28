@@ -17,6 +17,7 @@ from decimal import (
     DivisionByZero,
     InvalidOperation,
     Overflow,
+    ROUND_CEILING,
     Underflow,
     localcontext,
 )
@@ -79,6 +80,47 @@ def _constants(alpha, beta, c, p, rho):
     theta = (p - 1) / p
     C = max(1 / (1 - c) + 1 / rho, H**theta / (1 - c) + H ** (-1 / p) / rho)
     return D, F, H, theta, C
+
+
+def betting_power_ceiling(*, n, alpha, U, c, delta, pilot=0):
+    """Upper bound on conditional passage probability given a population gap.
+
+    The fixed cost has conditional mean gain delta, score bound U and
+    predictable normalized stakes in [0,c]. The first pilot bets must be
+    zero. A mixture may use only the pilot common to every component.
+    The result is rounded up and capped at one. It is not an approval rule.
+    """
+    if type(n) is not int or type(pilot) is not int or not 0 <= pilot <= n:
+        raise ValueError("require integers 0 <= pilot <= n")
+    with localcontext(_CONTEXT) as ctx:
+        ctx.rounding = ROUND_CEILING
+        a, cap = _ratio(alpha,"alpha"), _ratio(c,"c")
+        gap, bound = _ratio(delta,"delta"), _ratio(U,"U")
+        if not (0 < a < 1 and 0 <= cap < 1 and gap >= 0 and bound > 0):
+            raise ValueError("invalid level, cap, population gap or scale")
+        value = _number(a,"alpha")
+        # Compute the factor as a single exact ratio before rounding up.
+        # Saturation at 1/alpha cannot change the capped result.
+        k = n-pilot
+        if k and gap and cap:
+            limit = _number(1/a,"limit")
+            factor = min(limit,_number(1+cap*gap/bound,"factor"))
+            while k:
+                if k & 1:
+                    value = min(_ONE,value*factor)
+                k //= 2
+                if k:
+                    factor = min(limit,factor*factor)
+        return min(_ONE,value)
+
+
+def covered_cost_error(*, alpha, eta):
+    """Exact transfer bound given conditional level on coverage and miss chance <= eta."""
+    with localcontext(_CONTEXT):
+        a, miss = _ratio(alpha,"alpha"), _ratio(eta,"eta")
+    if not 0 < a < 1 or not 0 <= miss <= 1:
+        raise ValueError("invalid conditional level or coverage shortfall")
+    return miss+(1-miss)*a
 
 
 def _curvature(c, s):

@@ -220,8 +220,41 @@ def prepare(features, target, cost, group, info):
     return fields, report
 
 
+def _store(matrix, meta, folder, report):
+    """Keep prepared inputs immutable, including their original provenance."""
+    saved = folder / matrix.name
+    sidecar = folder / meta.name
+    if saved.exists() or sidecar.exists():
+        if not (saved.is_file() and sidecar.is_file()):
+            raise ValueError(f"Incomplete prepared inputs for {matrix.stem}. Use a new data directory.")
+        previous = json.loads(sidecar.read_text("utf8"))
+        # Compression and software versions can vary for identical arrays.
+        provenance = {"script_sha256", "numpy", "sha256"}
+        def content(record):
+            return {k: v for k, v in record.items() if k not in provenance}
+        if sha(saved) != previous.get("sha256") or content(previous) != content(report):
+            raise ValueError(f"Conflicting prepared inputs for {matrix.stem}. Use a new data directory.")
+        with np.load(saved, allow_pickle=False) as old, np.load(matrix, allow_pickle=False) as new:
+            if set(old.files) != set(new.files) or any(
+                old[k].dtype != new[k].dtype or not np.array_equal(old[k], new[k]) for k in new.files
+            ):
+                raise ValueError(f"Prepared arrays changed for {matrix.stem}. Use a new data directory.")
+        return previous["sha256"]
+    for source in (matrix, meta):
+        # Never replace another job's input if two launches race.
+        with source.open("rb") as reader, (folder / source.name).open("xb") as output:
+            shutil.copyfileobj(reader, output)
+    return report["sha256"]
+
+
 def build(name, folder, kaur_dir=None, offline=False):
-    raw = folder / "raw"
+    folder = folder.resolve()
+    raw = (folder / "raw").resolve()
+    if folder.is_relative_to(ROOT) or raw.parent != folder:
+        raise ValueError("Use an external data directory with its own raw cache.")
+    for parent in (raw, folder, *folder.parents):
+        if any((parent / marker).exists() for marker in ("protocol.json", "receipt.json", "trials.csv")):
+            raise ValueError("Keep prepared inputs outside experiment runs.")
     raw.mkdir(parents=True, exist_ok=True)
     inputs = [acquire(raw, u, h, kaur_dir, offline) for u, h in ASSETS[name]]
     fields, report = prepare(*LOADERS[name](*inputs))
@@ -236,26 +269,18 @@ def build(name, folder, kaur_dir=None, offline=False):
                               for path,(url,h) in zip(inputs, ASSETS[name], strict=True)],
                       script_sha256=sha(Path(__file__)), numpy=np.__version__, sha256=sha(matrix))
         meta.write_bytes((json.dumps(report, sort_keys=True, indent=2)+"\n").encode())
-        for source in (matrix, meta):
-            os.replace(source, folder / source.name)
-    print(name, fields["X"].shape, report["group_counts"], report["sha256"], flush=True)
+        digest = _store(matrix, meta, folder, report)
+    print(name, fields["X"].shape, report["group_counts"], digest, flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data-dir", type=Path, help="Required outside a configured project workspace")
+    parser.add_argument("--data-dir", type=Path, required=True, help="External prepared input directory")
     parser.add_argument("--datasets", choices=list(ASSETS), nargs="+", default=list(ASSETS))
     parser.add_argument("--kaur-dir", type=Path, help="Optional local copy of the upstream repository")
     parser.add_argument("--offline", action="store_true", help="Require all inputs to be cached locally")
     args = parser.parse_args()
-    dest = args.data_dir
-    layout = ROOT.parent / "STORAGE_LAYOUT.json"
-    if dest is None and layout.is_file():
-        mapping = json.loads(layout.read_text("utf8"))["new_large_file_directories"]
-        dest = Path(mapping["datasets"]).resolve(strict=True) / "sfs_stage2"
-    if dest is None:
-        parser.error("Specify --data-dir outside the source tree.")
-    dest = dest.resolve()
+    dest = args.data_dir.resolve()
     if dest.is_relative_to(ROOT.resolve()):
         parser.error("Keep the original data and arrays outside the source tree.")
     for name in args.datasets:

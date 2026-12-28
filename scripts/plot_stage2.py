@@ -197,10 +197,12 @@ def _mini(cal, out):
 
 
 def _power(rows, out):
-    fig, axes = plt.subplots(2, 3, figsize=(WIDTH, 2.65))
-    fig.subplots_adjust(left=.095, right=.978, bottom=.23, top=.90, wspace=.14, hspace=.18)
+    if "cap" in rows and not rows.cap.eq(np.where(rows.method.eq("Naive-E"), .95, .5)).all():
+        raise ValueError("native betting caps differ from the figure legend")
     # Combine identical clipped/raw historical paths only after a row-level check.
     values = rows.pivot(index=["rep", "noise", "n"], columns="method", values=["approved","labels"])
+    if values.isna().any().any() or set(values.approved) != set(POWER) | {"Historical-Raw"}:
+        raise ValueError("incomplete native betting comparison")
     duplicate = all(values[k]["Historical"].equals(values[k]["Historical-Raw"])
                     for k in ("approved", "labels"))
     methods = POWER.copy()
@@ -208,6 +210,8 @@ def _power(rows, out):
         methods["Historical"] = ("Historical (both)", *methods["Historical"][1:])
     else:
         methods["Historical-Raw"] = ("Historical-Raw", "#996800", "+", "--")
+    fig, axes = plt.subplots(2, 3, figsize=(WIDTH, 2.74))
+    fig.subplots_adjust(left=.095, right=.978, bottom=.265, top=.90, wspace=.14, hspace=.18)
     for col, noise in enumerate(NOISES):
         axes[0, col].set_title(NAMES[noise])
         data = rows[rows.noise == noise]
@@ -233,42 +237,71 @@ def _power(rows, out):
     axes[0,0].set_ylabel("Approval (%)")
     axes[1,0].set_ylabel("Labels used")
     axes[1,1].set_xlabel("Verification budget")
-    _legend(fig, [_key(*spec, hollow=method in ("ONS-Raw","Historical"))
-                  for method,spec in methods.items()], .5)
+    keys = []
+    for method, (name, color, marker, ls) in methods.items():
+        cap = "0.95" if method == "Naive-E" else "0.50"
+        keys.append(_key(f"{name} (c={cap})", color, marker, ls, hollow=method in ("ONS-Raw","Historical")))
+    _legend(fig, keys, .5, columns=3)
     _save(fig,out,"figure2")
 
 
-def _selection(trials, paired, out):
+def _selection_studies(trials, paired):
     main = trials[(trials.block == "main") & trials.method.isin(SELECTORS)]
+    if "cap" in main and not main.cap.eq(.5).all():
+        raise ValueError("unexpected ONS cap in main comparison")
     synth = main[(main.dataset == "synthetic") & (main.d == 20)]
-    extra = paired[(paired.block == "matched") & paired.method.isin(SELECTORS) &
-                   (paired.cap == .5) & (paired.n == 4000) & (paired.d == 20)]
+    extra = paired[(paired.block == "matched") & paired.method.isin(SELECTORS) & (paired.d == 20)]
     studies = {"HCC (2k)": main[main.dataset == "hcc"], "Credit (2k)": main[main.dataset == "credit"],
-               "ACS (2k)": main[main.dataset == "acs"], "Synthetic (2k)": synth,
-               "4k exploratory": extra}
-    fig = plt.figure(figsize=(WIDTH, 2.0))
-    a = fig.add_axes((.134, .292, .215, .58))
-    b = fig.add_axes((.390, .292, .208, .58))
-    c = fig.add_axes((.704, .292, .270, .58))
+               "ACS (2k)": main[main.dataset == "acs"], "Synthetic (2k)": synth}
+    # All paired rows reuse exactly the same extended splits, including at 2k.
+    fields = ["noise", "rep", "method"]
+    locked = synth[synth.noise.isin(NOISES)].set_index(fields).sort_index().index
+    if set(locked.get_level_values("noise")) != set(NOISES) or not locked.is_unique:
+        raise ValueError("invalid extended split roster")
+    for n in (2000,4000,8000):
+        for cap in (.5,.95):
+            sample = extra[(extra.n == n) & (extra.cap == cap)]
+            if not sample.set_index(fields).sort_index().index.equals(locked):
+                raise ValueError(f"incomplete ONS comparison at n={n} and c={cap}")
+            studies[f"{n//1000}k   c={cap:.2f}"] = sample
+    return studies
+
+
+def _selection(trials, paired, out):
+    studies = _selection_studies(trials, paired)
+    fig = plt.figure(figsize=(WIDTH, 2.55))
+    a = fig.add_axes((.124, .255, .150, .642))
+    b = fig.add_axes((.311, .255, .159, .642))
+    delta = fig.add_axes((.493, .255, .148, .642))
+    c = fig.add_axes((.734, .255, .241, .642))
+    delta.set_ylim(len(studies)-.42, -.58)
+    delta.set_title("Δ ± SE (pp)")
+    delta.axhspan(3.5,len(studies)-.42, lw=0, facecolor="#f9f2e5", zorder=0)
+    delta.set_axis_off()
     for ax, value, title in [(a,"U",r"Score bound $U$"), (b,"recovery","Gap closed (%)")]:
         for j, data in enumerate(studies.values()):
             # Match the head and the vanilla fit on runs with the quantity defined.
             wide = data.pivot(index=["noise","rep"], columns="method", values=value).dropna()
             group = wide.reset_index()
-            if len(wide) == 0:
+            if len(wide) == 0 or group.noise.nunique() != data.noise.nunique():
                 raise ValueError(f"empty paired comparison for {value}")
             group["row"] = j
+            if value == "recovery":
+                group["difference"] = group["ONS-Raw"] - group["Vanilla-ONS-Raw"]
+                _, diff, diff_se = _stats(group, "row", "difference", ("noise",))
+                estimate = f"{diff[0]:+.2f}" if abs(diff[0]) >= .005 else "0.00"
+                delta.text(.5, j, f"{estimate} ± {diff_se[0]:.2f}", ha="center",
+                           va="center", fontsize=6.45, color=INK)
             for i, (method, (_, color, marker)) in enumerate(SELECTORS.items()):
                 _, mu, se = _stats(group, "row", method, ("noise",))
                 ax.errorbar(mu[0], j + (i-.5)*.28, xerr=se[0], color=color, fmt=marker,
                             markerfacecolor=color if i else "white",
                             ms=3.6, lw=.85, capsize=1.75, markeredgewidth=.9)
         ax.set_ylim(len(studies)-.42, -.58)
-        ax.axhspan(3.5,4.55, lw=0, facecolor="#f9f2e5", zorder=0)
+        ax.axhspan(3.5,len(studies)-.42, lw=0, facecolor="#f9f2e5", zorder=0)
         ax.set_title(title)
         ax.set_yticks(range(len(studies)), list(studies) if ax is a else [])
         ax.tick_params(axis="y", length=0, pad=4)
-        ax.set_xlabel("ONS-Raw")
         ax.spines["left"].set_visible(False)
     a.set_xlim(left=0)
     a.set_xticks([0,200,400,600])
@@ -277,7 +310,7 @@ def _selection(trials, paired, out):
     b.set_xlim(min(-.25,left),max(165,right))
     b.set_xticks([0,1,10,100], ["0", "1", "10", "100"])
     b.minorticks_off()
-    c.set_title("Budget split")
+    c.set_title("Budget split (4k)")
     c.set_ylabel("Gap closed (%)")
     split = trials[(trials.d == 20) & (trials.block == "split") & (trials.dataset == "synthetic")]
     for noise in NOISES:
@@ -289,7 +322,11 @@ def _selection(trials, paired, out):
         c.set_xticks(ticks)
     c.set_xlim(ticks[0]-4,ticks[-1]+5)
     c.set_ylim(bottom=min(-5,c.get_ylim()[0]), top=max(70, c.get_ylim()[1]))
-    _legend(fig, [_key(*v, "", hollow=k.startswith("Vanilla")) for k,v in SELECTORS.items()], .336)
+    fig.text(.340, .137, "ONS-Raw   ·   Δ = Cert-SFS − Vanilla-SFS   ·   Top four rows c=0.50",
+             ha="center", fontsize=6.25, color=INK)
+    fig.text(.340, .080, "Shaded rows use three synthetic noise laws (exploratory).",
+             ha="center", fontsize=6.25, color=INK)
+    _legend(fig, [_key(*v, "", hollow=k.startswith("Vanilla")) for k,v in SELECTORS.items()], .336, y=.005)
     _legend(fig, [_key(NAMES[k], *NOISE_STYLE[k]) for k in NOISES], .804, columnspacing=.75)
     _save(fig,out,"figure3")
 
@@ -327,6 +364,7 @@ def _scaling(trials, paired, scaling, out):
             _curve(ax, (at[x>0], y[x>0], se[x>0]), *style)
             if n == 2000:
                 _, width, width_se = _stats(rows[rows.parts>0], "parts", "width", ("d","noise"))
+                right.set_ylim(top=max(right.get_ylim()[1],1.05*max(width+width_se)))
                 _curve(right, (at[x>0],width,width_se),BLUE,"s",":",hollow=True)
     engines = [("Direct",SLATE,"s","-"), ("Schur",PURPLE,"o","--")]
     for ax, metric, title in ((c,"ms","Runtime (ms)"),(d,"W","Test MSE")):
@@ -350,7 +388,7 @@ def _scaling(trials, paired, scaling, out):
     _save(fig,out,"figure4")
 
 
-def _read(run, receipt, name, columns):
+def _read(run, receipt, name, columns, optional=()):
     path = run / (name + ".csv")
     h = hashlib.sha256()
     with path.open("rb") as handle:
@@ -358,23 +396,41 @@ def _read(run, receipt, name, columns):
             h.update(chunk)
     if h.hexdigest() != receipt["sha256"][path.name]:
         raise ValueError(f"checksum mismatch for {path.name}")
-    frame = pd.read_csv(path, usecols=columns.split())
+    fields = set(columns.split())
+    wanted = fields.union(optional)
+    frame = pd.read_csv(path, usecols=lambda col: col in wanted)
+    if not fields.issubset(frame.columns):
+        raise ValueError(f"missing fields for {path.name}")
     if len(frame) != receipt["rows"][name]:
         raise ValueError(f"row count mismatch for {path.name}")
     return frame
 
 
+def _check_output(run, out):
+    dest = out.resolve()
+    # Summary exports and raw runs both contain fair.csv and calibration.csv.
+    markers = ("receipt.json", "protocol.json", "trials.csv", "paired.csv")
+    if dest.is_relative_to(run.resolve()) or any(
+            (p / m).exists() for p in (dest, *dest.parents) for m in markers):
+        raise ValueError("write outside the archived run")
+    for name in ("mini", "figure1", "figure2", "figure3", "figure4"):
+        pdf = dest / (name + ".pdf")
+        if pdf.is_symlink() or (pdf.exists() and (not pdf.is_file() or pdf.stat().st_nlink > 1)):
+            raise ValueError(f"refusing to overwrite linked or invalid PDF {pdf}")
+
+
 def draw(run, out):
+    _check_output(run, out)
     receipt = json.loads((run / "receipt.json").read_text(encoding="utf8"))
     source = (run / "protocol.json").read_bytes()
     if hashlib.sha256(source).hexdigest() != receipt["sha256"]["protocol.json"]:
         raise ValueError("protocol checksum mismatch")
     plan = json.loads(source)
-    if out.resolve().is_relative_to(run.resolve()) or (out / "receipt.json").exists():
-        raise ValueError("write outside the archived run")
     out.mkdir(exist_ok=True,parents=True)
     common = "block noise method rep d n U recovery approved parts width"
-    trials = _read(run, receipt, "trials", common + " dataset ratio labels")
+    trials = _read(run, receipt, "trials", common + " dataset ratio labels", optional=("cap",))
+    if "common_caps" in plan and "cap" not in trials:
+        raise ValueError("missing native betting caps")
     paired = _read(run, receipt, "paired", common + " cap")
     scaling = _read(run, receipt, "scaling", "rep d ms W method")
     cal = _read(run, receipt, "calibration", "rep noise scenario block method alpha error h v")
