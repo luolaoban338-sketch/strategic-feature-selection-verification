@@ -1,4 +1,33 @@
-# 战略特征选择与独立风险认证
+# 可认证的战略特征选择
+
+**[Stage II.1 论文代码](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/tree/paper)** · [Lean 4 证明](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/blob/paper/lean/README.md) · [中文说明](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/blob/paper/docs/README.zh-CN.md) · [复现流程](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/blob/paper/STAGE_TWO.md)
+
+21 页英文稿对应 [`paper` 分支的 a186fe1 版本](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/tree/a186fe13f18d483549b3ad6b59eb4eb72b6efb07)。默认分支保留早期研究。请从下面的独立目录进入论文版本，在 Python 3.11 或更高版本的环境中执行核查。
+
+```bash
+git clone --depth 1 --single-branch --branch paper https://github.com/luolaoban338-sketch/strategic-feature-selection-verification.git sfs-paper
+cd sfs-paper
+python -m pip install -r requirements.txt
+python -B -X utf8 scripts/verify.py
+```
+
+- [三项理论结果的证明与代码对照](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/blob/paper/docs/README.zh-CN.md)列出各项 Lean 证明覆盖的范围。重新运行证明内核请看[复核步骤](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/blob/paper/lean/README.md#replay-the-proofs)。
+- [主表统计](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/blob/paper/scripts/paper_statistics.py)处理重尾损失和联合错误分母。[配对诊断](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/blob/paper/scripts/paper_diagnostics.py)核对 Endpoint、Static、ONS 和预算筛选造成的模型变化。
+- [论文报告程序](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/blob/paper/scripts/paper_report.py)从已完成的运行记录生成四幅图和配对表。需安装 Tectonic，将下方的输入路径换成含有收据、协议和 CSV 的目录，输出使用新目录。
+
+```bash
+python -B -X utf8 scripts/paper_report.py --run ../saved-run --out ../paper-report
+```
+
+如果从头运行基准，请在结束后将同一运行目录传给上述命令。基础导出和 Notebook 保留早期统计口径。原始划分记录、逐步诊断与论文稿件保留在本地。
+
+## 早期工作
+
+[Stage II](STAGE_TWO.md) · [Stage I](STAGE_ONE.md) · [研究索引](STUDIES.md)
+
+<details>
+<summary>展开 main 分支早期版本的说明、证明和命令</summary>
+
 
 [Lean 源码与复现](lean/README.md) · [当前算法](src/strategic_rc/) · [Stage II 基准](STAGE_TWO.md) · [单元测试](tests/) · [分析 Notebook](notebooks/Stage_II.ipynb)
 
@@ -75,3 +104,5 @@ python -B -X utf8 verify.py
 程序仅用标准库，先检查文件指纹，再重建四种配额、执行 7 本分析笔记并复核 3 项补充计算。无需下载原始输入或重新训练模型。另有 2 本图 3 和图 4 中文注释笔记，保留上游代码和执行结果，单独列在[成果目录](STUDIES.md)中。
 
 公开版保留了研究代码、结果表、图表、报告和复算材料。批量训练记录、大型二进制中间文件和原始输入没有随仓库分发。为方便跨机器使用，公开版方案使用相对路径，引用这些方案的复算笔记同步更新了校验值。研究数值表按原文件保留。上游来源和适用许可见[来源说明](NOTICE.md)。
+
+</details>

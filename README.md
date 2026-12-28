@@ -1,4 +1,46 @@
-# Strategic risk control under uncertain manipulation costs
+# Certifiable Strategic Feature Selection
+
+**[Stage II.1 paper code](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/tree/paper)** · [Lean 4 proofs](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/blob/paper/lean/README.md) · [Python](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/tree/paper/src/strategic_rc) · [Reproduction guide](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/blob/paper/STAGE_TWO.md) · [中文指南](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/blob/paper/docs/README.zh-CN.md)
+
+Cert-SFS ranks candidate models using validation risk and the number of labels available for verification. A sequential test compares the proposed replacement with the incumbent at each admissible manipulation cost.
+
+## Start with the paper branch
+
+The [21-page study](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/tree/a186fe13f18d483549b3ad6b59eb4eb72b6efb07) uses the `paper` branch. This default branch keeps earlier studies and their original workflows. For a clean checkout of the paper code, run the following in a Python 3.11+ environment.
+
+```bash
+git clone --depth 1 --single-branch --branch paper https://github.com/luolaoban338-sketch/strategic-feature-selection-verification.git sfs-paper
+cd sfs-paper
+python -m pip install -r requirements.txt
+python -B -X utf8 scripts/verify.py
+```
+
+The checks use deterministic test cases and archived proof records. For a fresh Lean kernel replay, see [Replay the proofs](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/blob/paper/lean/README.md#replay-the-proofs).
+
+| Find a result | Source on `paper` |
+| --- | --- |
+| Proposition 1, Theorem 1 and Theorem 2 | [Proof map and scope](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/blob/paper/README.md#from-the-paper-to-the-code) · [Lean index](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/blob/paper/lean/Lean_results.tsv) |
+| Tables 1 and 2 | [Heavy-tailed loss and queue denominators](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/blob/paper/scripts/paper_statistics.py) · [Endpoint and Static comparisons](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/blob/paper/scripts/paper_diagnostics.py) |
+| Budget comparisons and risk decomposition | [Matched decisions](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/blob/paper/scripts/paired_tables.py) · [Model changes at 4,000 labels](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/blob/paper/scripts/paper_diagnostics.py) |
+| Figures 1–4 and manuscript checks | [Plotting](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/blob/paper/scripts/plot_figures.py) · [PDF and table checks](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/blob/paper/scripts/check_paper.py) |
+
+### Rebuild the exhibits
+
+With a completed Stage II.1 run and Tectonic on PATH, use [the paper reporting script](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/blob/paper/scripts/paper_report.py) in the checkout above. Replace `../saved-run` with the directory containing the receipt, protocol and CSVs. Choose a new output directory.
+
+```bash
+python -B -X utf8 scripts/paper_report.py --run ../saved-run --out ../paper-report
+```
+
+For a [new benchmark](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/blob/paper/STAGE_TWO.md#run-all-four-benchmarks), pass its `--run` directory to this same reporting command when the benchmark finishes. The benchmark exporter and notebook retain the earlier summary conventions. The paper command applies the revised uncertainty estimates and reports exposed queues separately. Original split records, the optional diagnostic traces and the manuscript stay private.
+
+## Earlier studies
+
+[Stage II](https://github.com/luolaoban338-sketch/strategic-feature-selection-verification/blob/main/STAGE_TWO.md) · [Stage I](STAGE_ONE.md) · [Study index](STUDIES.md) · [Data attribution](NOTICE.md)
+
+<details>
+<summary>Previous Stage II implementation, proofs and commands on main</summary>
+
 
 ## [Lean 4 proof sources](lean/)
 
@@ -95,3 +137,5 @@ The earlier [portfolio](src/strategic_rc/evalues.py) and [baseline helpers](src/
 This release covers the core algorithms, deterministic checks and formal statements in the [declaration index](lean/Lean_results.tsv). The Lean audit covers the listed mathematics. Numerical routines and Python execution have separate tests. The [Stage II guide](STAGE_TWO.md) documents the new data loader, verification-aware search, and scripts for regenerating the four figures and two tables. Raw data, empirical files and manuscript sources are kept outside this repository.
 
 The [historical overview](LEGACY.md), [study index](STUDIES.md) and [attribution notes](NOTICE.md) preserve the earlier simulation work. The original root-level `verify.py` replays those published tables. Use `scripts/verify.py` for the current package.
+
+</details>
