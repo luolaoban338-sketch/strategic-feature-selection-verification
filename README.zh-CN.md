@@ -4,6 +4,20 @@
 
 **[Stage II 形式化核验](lean/README.md#stage-ii-code-and-proofs)** 包括[数值漏批复判](lean/ReplayBridge.lean#L19)、[e-Holm 联合控制](lean/JointDecision.lean#L208)、[Fallback 额度转移](lean/Fallback.lean#L230)和[有限预算功效上界](lean/PowerCeiling.lean#L205)。共 25 个模块、387 条定理和引理，其中有 27 条由实际 Python 输出生成的精确算术命题。通用证明有明确的舍入和抽样前提，未形式化验证浮点硬件、Python 解释器或研究实验。
 
+## 使用已保存的记录复核 21 页稿件
+
+[一键入口](scripts/paper_report.py) · [四张矢量图](scripts/plot_figures.py) · [配对分析](scripts/paired_tables.py) · [论文核查](scripts/check_paper.py) · [依赖和分步命令](STAGE_TWO.md#paper-exhibits-from-saved-records)
+
+已有完整 Stage II 记录时，在安装仓库依赖和 Tectonic 后运行以下命令。输出路径必须是新目录。该入口只读已有记录，不拟合模型或重新抽样。
+
+```bash
+python -B -X utf8 scripts/paper_report.py --run ../saved-run --out ../paper-report
+```
+
+如持有本地稿件，安装 PyMuPDF 后可在同一命令中加 `--pdf ../private/main.pdf` 核查图、表、排版和链接。另加 `--source ../private` 可检查书目及编译日志。TeX 依赖已缓存时加 `--cached` 进行离线绘图。仓库不含英文稿、原始逐次记录或本地输出。该流程复核已保存的研究结果，无法测量后续算法改动的影响。
+
+## 运行完整基准
+
 使用 Python 3.11 或更高版本。先安装依赖，再从仓库根目录运行。输入、实验记录和导出目录须相互独立，运行目录须为新路径。
 
 ```bash

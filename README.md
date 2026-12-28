@@ -16,6 +16,12 @@ The [25 modules](lean/) verify mathematical statements, including the new Stage 
 
 ## [Stage II benchmark](STAGE_TWO.md)
 
+**[Rebuild the four figures and paired tables from saved records](STAGE_TWO.md#paper-exhibits-from-saved-records)**
+
+[One command](scripts/paper_report.py) · [Vector plots](scripts/plot_figures.py) · [Paired comparisons](scripts/paired_tables.py) · [Local PDF checks](scripts/check_paper.py)
+
+Use this path with a completed Stage II run to reproduce the 21-page edition's exhibits without fitting any models. Checking the compiled draft is optional and runs locally. The manuscript and original split files are private.
+
 [Run the benchmark](scripts/run_benchmark.py) · [Prepare data](scripts/download_data.py) · [Analysis notebook](notebooks/Stage_II.ipynb) · [Python tests](tests/) · [中文说明](README.zh-CN.md)
 
 With Python 3.11 or later, install the dependencies once. Choose separate external directories for inputs, a new run and a new or empty report folder.

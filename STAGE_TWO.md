@@ -2,6 +2,53 @@
 
 The benchmark selects ridge supports and penalties, verifies a frozen queue on fresh observations, and evaluates the deployed model or incumbent. The primary score is the candidate loss minus 1.01 times the incumbent loss at the same inverse cost.
 
+## Paper exhibits from saved records
+
+Use [paper_report.py](scripts/paper_report.py) for the figures and paired tables of the 21-page edition. This path reads a completed run. It never calls a benchmark worker, refits a model, resamples observations or fetches study data. The repository supplies the reporting code. The original split records, manuscript PDF and manuscript sources remain outside Git.
+
+Install the repository requirements and put Tectonic on PATH. The optional PDF check also needs PyMuPDF. The reference check used Python 3.14.6, the [pinned dependencies](constraints-stage2.txt), Tectonic 0.17.0 and PyMuPDF 2.0. For offline plotting add `--cached` once the required TeX packages are cached.
+
+### One command
+
+Point `--run` at the saved directory containing `receipt.json`, `protocol.json` and the CSVs listed in the receipt. Use a new destination outside the input and manuscript folders. The output contains `summaries/`, `paired/` and `figures/`. The command checks recorded hashes and comparison grids before preparing the exhibits.
+
+```bash
+python -m pip install -r requirements.txt
+python -B -X utf8 scripts/paper_report.py --run ../saved-run --out ../paper-report
+```
+
+For a full local comparison, choose the following variant instead. Omit `--source` if you have only the compiled PDF. The checker opens the supplied files locally and checks the format of external links offline. No manuscript is copied into the output. A failed check leaves the requested output directory uncreated.
+
+```bash
+python -m pip install PyMuPDF
+python -B -X utf8 scripts/paper_report.py --run ../saved-run --out ../checked-report --pdf ../private/main.pdf --source ../private --cached
+```
+
+Exact agreement requires the original v2 records, including the original timing observations. A different run can produce different values. A different TeX engine or font package may also change the PDF drawing streams. The newer benchmark code has separate verification coverage. This workflow measures no effects of subsequent changes to the algorithms.
+
+### Individual steps
+
+Use fresh sibling directories for the three exports. The broader assessment in `summaries/paired_effects.csv` is kept separate from the compact four-contrast analysis in `paired/paired_effects.csv`.
+
+```bash
+python -B -X utf8 scripts/summarize_stage2.py --run ../saved-run --out ../summary
+python -B -X utf8 scripts/paired_tables.py --run ../saved-run --summaries ../summary --out ../pairs
+python -B -X utf8 scripts/plot_figures.py --summaries ../summary --trials ../saved-run/trials.csv --out ../figures --cached
+python -B -X utf8 scripts/check_paper.py --pdf ../private/main.pdf --summaries ../summary --paired ../pairs --figures ../figures
+```
+
+- [Vector figures](scripts/plot_figures.py) use the edition's default grids. Figure 1(d) plots strict violations. The checker compares the equality counts with `shift_null.csv` when present. Figure 2 uses each default cap. Figure 3 uses both proposals on the same HCC splits for the score bound, then the eligible recovery denominators for the gain plot. This requires the split file. With summary files alone use `--figures 1 2 4`. Figure 4 distinguishes 18 settings at 2,000 labels from three at 4,000.
+- [Matched analysis](scripts/paired_tables.py) pairs by dataset, dimension, noise, replicate, horizon and cap. The compact output uses four contrasts, two caps and three horizons, each over three equally weighted strata of 192 splits. Standard errors use differences within each split before combining stratum variances. The numeric table fragments in `paired/caps.tex` contain the cells of Tables 4 and 5. The four contrasts cover ONS and Static under the two selectors, plus ONS and EB against Static under Cert-SFS.
+- Table 5 uses Cert-SFS minus Vanilla. The six rows of `deployment_decomposition.csv` retain the archived opposite sign for the gain columns. The checker reverses both components for the printed decomposition. The calculation relies on fixed proposals within a split. Where Vanilla alone passes, the Cert-SFS risk must be observed from another approval on the same split. The script stops if that risk cannot be recovered.
+- Without `--run`, the paired script requires all three saved files `matched_pooled.csv`, `paired_effects.csv` and `deployment_decomposition.csv`. This mode validates summary identities and renders tables. Independent recomputation of paired standard errors requires split records.
+- [Local paper checks](scripts/check_paper.py) target this specific pagination and terminology. They check the 960 printed values including standard errors in Tables 1, 2 and 4–7, the module and declaration names in Table 3, selected budget comparisons, the risk decomposition, and all four embedded figure streams and fonts. They also check page size, numbering, embedded font type, link targets and citation counts. Supplying `--source` adds checks of local TeX citation keys and `main.log`. The Lean index check does not invoke the proof kernel. Review the page and table mappings if the paper is reflowed.
+
+To check the reporting logic without any private files or TeX installation, run the deterministic fixtures with the standard dependencies.
+
+```bash
+python -B -X utf8 -m pytest -q tests/test_paper_plots.py tests/test_paired_tables.py tests/test_check_paper.py
+```
+
 ## Run all four benchmarks
 
 Use Python 3.11 or later with the dependencies below. From the repository root choose separate external paths for inputs, a **new** run and a **new or empty** report folder. Reserve the sibling `<run>-cache` for temporary files. The downloader verifies the pinned raw bytes, prepares arrays in temporary storage and compares existing arrays and metadata before reuse. Incomplete or conflicting inputs stop the run. Keep previous runs and their subdirectories separate.
