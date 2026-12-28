@@ -1,0 +1,63 @@
+"""Offline checks of public data conventions. No survey records are required."""
+from io import BytesIO
+from pathlib import Path
+import runpy
+from zipfile import ZipFile
+
+import numpy as np
+import pytest
+
+
+DATA = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/download_data.py"))
+
+
+def test_duplicate_reduction_is_independent_of_targets_and_preserves_pairs():
+    x = dict(history=[1, 1, 4, 4, 7], ratio=[0.2, 0.2, 0.1, 0.1, 0.4])
+    y = np.arange(5)
+    groups = y+41
+    g = np.diag([0.0, 1.0])
+    first, meta = DATA["prepare"](x, y, g, groups, {})
+    swapped, _ = DATA["prepare"](x, 10-y, g, groups, {})
+    assert meta["dropped_duplicates"] == 2
+    assert first["X"].shape == (3, 2)
+    assert np.unique(first["X"], axis=0).shape == (3, 2)
+    np.testing.assert_array_equal(first["X"], swapped["X"])
+    np.testing.assert_array_equal(first["y"], 10-swapped["y"])
+    np.testing.assert_array_equal(first["group"], 41+first["y"])
+    np.testing.assert_array_equal(first["manipulable"], [False, True])
+
+
+@pytest.mark.parametrize("g", [np.diag([0, -1]), [[0, 2], [1, 1]], np.diag([1, np.inf])])
+def test_malformed_cost_cannot_enter_a_benchmark(g):
+    with pytest.raises(ValueError):
+        DATA["prepare"](dict(age=[20], share=[0.05]), [100], g, None, {})
+
+
+def test_acs_filter_household_sampling_and_state_separation():
+    def archive(state):
+        buf = BytesIO()
+        text = "ST,SERIALNO,AGEP,PINCP,WKHP,PWGTP,SCHL,COW,MAR,JWMNP,OCCP\n"
+        # Each disqualifying boundary has a distinct household.
+        for row in ("A,31,101,40,1", "A,29,155,50,1", "B,16,900,22,1",
+                    "C,30,100,32,1", "D,34,900,0,1", "E,49,400,6,0"):
+            text += f"{state},{row},12,1,1,,4730\n"
+        with ZipFile(buf, "w") as f:
+            f.writestr(f"psam_p{state}.csv", text)
+        buf.seek(0)
+        return buf
+    features, y, g, groups, meta = DATA["acs"](archive(41), archive(53))
+    assert meta["eligible_people"] == 4 and meta["households"] == 2
+    assert set(groups) == {41, 53} and set(y) <= {101, 155}
+    assert "SERIALNO" not in features and "PINCP" not in features
+    assert features["no_commute_record"].all()
+    assert np.isfinite(features["commute_per_work_hour"]).all()
+    assert np.count_nonzero(np.diag(g)) == 3
+
+
+def test_cached_release_is_hash_checked_before_parsing():
+    directory = Path(__file__).parent
+    url = "https://example.invalid/" + Path(__file__).name
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        DATA["acquire"](directory, url, "0" * 64, None, offline=True)
+    with pytest.raises(FileNotFoundError):
+        DATA["acquire"](directory, url + ".absent", "0" * 64, None, offline=True)

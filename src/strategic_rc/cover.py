@@ -25,6 +25,18 @@ class CoverState:
 class CoverAccount:
     """History, matched raw or a single composite raw account at every cost."""
 
+    @staticmethod
+    def matched_replay(normalized_cells, *, cap, proxy_sd):
+        """Benchmark-only replay at the same normalized cap and level .05."""
+        from .stream_batch import matched_peaks
+        return matched_peaks(normalized_cells,cap,proxy_sd)
+
+    @staticmethod
+    def replay(design, normalized_cells, *, proxy_sd=None):
+        """Benchmark-only path replay on normalized intervals from score_cover."""
+        from .stream_batch import cover_paths
+        return cover_paths(design, normalized_cells, proxy_sd=proxy_sd)
+
     def __init__(
         self, design, U, count, *, mode="historical", weights=None, depth=None
     ):

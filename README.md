@@ -14,7 +14,7 @@ The [17 modules](lean/) verify selected mathematical results. The audit does not
 
 ## Strategic risk certification
 
-[Stage I review](STAGE_ONE.md) · [Quick start](#quick-start) · [Reference test](THEORY.md) · [Algorithms](ALGORITHMS.md) · [Earlier studies](LEGACY.md)
+[Stage II reproduction](STAGE_TWO.md) · [Stage I review](STAGE_ONE.md) · [Quick start](#quick-start) · [Reference test](THEORY.md) · [Algorithms](ALGORITHMS.md) · [Earlier studies](LEGACY.md)
 
 When deployment changes how people report their features, a model can look better on validation data and still increase risk. This package separates **choosing a model** from **certifying its risk on fresh observations**. It supports continuous features and lets the same unknown manipulation cost affect both the proposed model and its baseline.
 
@@ -66,6 +66,6 @@ The earlier [portfolio](src/strategic_rc/evalues.py) and [baseline helpers](src/
 
 ## Scope of this release
 
-This release covers the core algorithms, deterministic checks and formal statements in the [declaration index](lean/Lean_results.tsv). The Lean audit covers the listed mathematics. Numerical routines and Python execution have separate tests. New empirical benchmarks, data downloaders and performance figures remain outside this release.
+This release covers the core algorithms, deterministic checks and formal statements in the [declaration index](lean/Lean_results.tsv). The Lean audit covers the listed mathematics. Numerical routines and Python execution have separate tests. The [Stage II guide](STAGE_TWO.md) documents the new data loader, verification-aware search, and scripts for regenerating the four figures and two tables. Raw data, empirical files and manuscript sources are kept outside this repository.
 
 The [historical overview](LEGACY.md), [study index](STUDIES.md) and [attribution notes](NOTICE.md) preserve the earlier simulation work. The original root-level `verify.py` replays those published tables. Use `scripts/verify.py` for the current package.
