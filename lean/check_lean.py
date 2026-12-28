@@ -12,6 +12,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -32,12 +33,23 @@ FOUNDATION = (
     "Bridge",
 )
 NEW = ("Price", "Execution", "Bellman", "Cases", "Adaptation", "Feedback", "Cover", "Revision")
-NAMES = FOUNDATION + NEW
+STAGE = ("Threshold", "Fallback", "WealthBounds", "PowerCeiling", "JointDecision",
+         "ReplayCases", "Accounting", "ReplayBridge")
+NAMES = FOUNDATION + NEW + STAGE
 ALLOW = {"propext", "Classical.choice", "Quot.sound"}
 
 
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def contracts():
+    paths = ["lean/replay_cases.py","scripts/run_benchmarks.py","scripts/run_benchmark.py",
+             "scripts/summarize_stage2.py"]
+    paths.extend("src/strategic_rc/"+m+".py" for m in (
+        "stream_batch", "exact", "history", "cover", "continuum", "composite",
+        "multiple_test", "baselines", "power"))
+    return {path: sha(HERE.parent / path) for path in paths}
 
 
 def check(condition, message):
@@ -101,8 +113,18 @@ def main():
         (HERE / "Cases.lean").read_text("utf8") == generate(),
         "Python price solver disagrees with Cases.lean",
     )
+    linked = contracts()
+    replay = subprocess.check_output(
+        [sys.executable, "-B", "-X", "utf8", "-W", "error", str(HERE / "replay_cases.py")],
+        env=dict(os.environ,NUMBA_DISABLE_JIT="1",PYTHONDONTWRITEBYTECODE="1"),
+        text=True,encoding="utf8",
+    )
+    check((HERE / "ReplayCases.lean").read_text("utf8") == replay,
+          "Stage II Python evidence disagrees with ReplayCases.lean")
     files = [(BASE if s in FOUNDATION else HERE) / (s + ".lean") for s in NAMES]
     inputs = {f.name: sha(f) for f in files}
+    check(set(inputs) == {f.name for root in (HERE, BASE) for f in root.glob("*.lean")},
+          "Lean module list must include all release sources")
     decls = [d for f in files for d in declarations(f)]
     audited = {d[2] for d in decls}
     check(len(decls) == len(audited), "Duplicate theorem")
@@ -173,9 +195,12 @@ def main():
     with ThreadPoolExecutor(max_workers=opt.jobs) as pool:
         for group in (
             NEW[:3] + FOUNDATION[:7],
-            NEW[3:5] + FOUNDATION[7:],
+            NEW[3:5] + FOUNDATION[7:] + ("Threshold", "Fallback", "PowerCeiling", "ReplayCases",
+                                         "Accounting"),
             NEW[5:7],
-            NEW[7:],
+            NEW[7:] + ("WealthBounds",),
+            ("JointDecision",),
+            ("ReplayBridge",),
         ):
             for job in as_completed([pool.submit(run, name) for name in group]):
                 job.result()
@@ -199,6 +224,7 @@ def main():
         "Lean files changed during verification",
     )
     print("Axiom audit OK", len(rows), "theorems and lemmas", flush=True)
+    check(contracts()==linked, "Stage II implementation changed during verification")
     rec = {
         "status": "PASS",
         "lean": ver,
@@ -208,6 +234,7 @@ def main():
         "axioms_found": sorted(set().union(*map(set, rows.values()))),
         "lean_options": ["--trust=0", "-j2", "-DwarningAsError=true"],
         "lean_sources_sha256": inputs,
+        "stage2_python_sha256": linked,
         "rejection_examples": 32,
         "rejection_file_sha256": sha(negative),
         "replay_sha256": sha(Path(__file__)),

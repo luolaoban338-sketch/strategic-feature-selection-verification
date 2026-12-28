@@ -93,6 +93,8 @@ Let $q$ be the total assigned mass. For iid observations the path probability le
 
 ## Lean verification
 
+The [Stage II proof map](lean/README.md#stage-ii-code-and-proofs) links the current threshold, family, accounting and power calculations to Lean. Install the Python dependencies in `requirements.txt` before using the full replay.
+
 The [run record](lean/Lean_run.json), [declaration index](lean/Lean_results.tsv) and [axiom output](lean/Lean_axioms.log) identify the checked statements. The [replay script](lean/check_lean.py) checks the foundation source identities, regenerates the rational cases from Python and rebuilds the project modules in a fresh directory. It audits each named theorem and lemma with `#print axioms`. Allowed dependencies are `propext`, `Classical.choice` and `Quot.sound`. Cached Mathlib dependencies and the compiler are part of the trusted environment.
 
 ```powershell

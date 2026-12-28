@@ -5,7 +5,8 @@ observations, choose a stake, or authorize approval. Inputs concern the score Z
 at one candidate and one cost under the conditional iid law. In particular,
 sigma bounds its uncentered Lp norm.
 
-Results use 70-digit Decimal arithmetic and can round in either direction.
+Detection estimates use 70-digit Decimal arithmetic and may round in either
+direction. betting_power_ceiling rounds upward and covered_cost_error is exact.
 Use integers, Fractions or Decimals to specify exact inputs. A float denotes
 its stored value. Very large budgets can exceed the Decimal exponent range.
 """

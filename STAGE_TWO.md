@@ -45,6 +45,8 @@ In split rows, `queue` now records the queue used for that allocation. Use `spli
 
 ## Decision audit
 
+The [proof guide](lean/README.md#stage-ii-code-and-proofs) links the numerical and family decisions to Lean statements. The [cross-module proofs](lean/ReplayBridge.lean) include the scope of exact recovery, Fallback at the first nonempty look and the finite-budget bound for a covered witness. Inconsistent screen bounds trigger errors. A complete replay checks both the mathematics and fixed arithmetic examples regenerated from this revision.
+
 For each closed cell C and cost G in C the relevant process is indexed by **both** G and C. At a shared endpoint different cells may use different past feedback. For a fixed witness cost, designate its first containing cell in the locked order. Its lower capital remains below the wealth of that same cost and cell. Ordinary approvals require the minimum of the within-cell peaks to pass. Closed e-Holm uses the minimum of simultaneous current capitals per candidate. Its intersection tests use the mean of those values at a common look.
 
 The [replay](src/strategic_rc/stream_batch.py) accepts binary64 observations and normalized intervals. Use rational accounts for exact non-binary inputs. It keeps extreme squares separate from the residual sum. Constant segment scores and numerically ill-conditioned rows use rational score arithmetic before rounding outwards. ONS and EB commit floating-point bets from past information. Naive-E uses the exact locked rate from `direct_plan` subject to the selected cap.

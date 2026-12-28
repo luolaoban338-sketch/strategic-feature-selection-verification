@@ -7,6 +7,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -77,6 +78,15 @@ def verify_manifest():
 def verify_evidence():
     record = json.loads((LEAN / "Lean_run.json").read_text("utf8"))
     foundation = json.loads((LEAN / "foundation/Lean_run.json").read_text("utf8"))
+    require(set(record["lean_sources_sha256"]) ==
+            {f.name for d in (LEAN,LEAN/"foundation") for f in d.glob("*.lean")},
+            "Unverified Lean source or missing module")
+    linked = record["stage2_python_sha256"]
+    require({"lean/replay_cases.py","scripts/run_benchmarks.py",
+             "src/strategic_rc/stream_batch.py","src/strategic_rc/power.py",
+             "src/strategic_rc/multiple_test.py"} <= linked.keys(),"Missing Stage II records")
+    for name,digest in linked.items():
+        check(ROOT/name,digest)
     for name, digest in record["lean_sources_sha256"].items():
         source = (
             LEAN
@@ -90,6 +100,23 @@ def verify_evidence():
     check(ROOT / "examples/InvalidCertificates.lean", record["rejection_file_sha256"])
     with (LEAN / "Lean_results.tsv").open(encoding="utf8", newline="") as f:
         rows = list(csv.DictReader(f, delimiter="\t"))
+    log = (LEAN / "Lean_axioms.log").read_text("utf8")
+    results = {name:sorted(x.strip() for x in deps.split(",") if x.strip())
+               for name,deps in re.findall(r"'([^']+)' depends on axioms:\s*\[([^\]]*)\]",log)}
+    for name in re.findall(r"'([^']+)' does not depend on any axioms",log):
+        results[name] = []
+    require(set(results)=={r["declaration"] for r in rows},"Incomplete kernel audit output")
+    lines = {name:(LEAN/("foundation" if name in foundation["lean_sources_sha256"] else "")/name)
+                   .read_text("utf8").splitlines() for name in record["lean_sources_sha256"]}
+    for row in rows:
+        index = int(row["line"])-1
+        source = lines[row["module"]]
+        name = row["declaration"]
+        words = source[index].split() if 0 <= index < len(source) else []
+        require(len(words)>=2 and words[0] in {"theorem","lemma"} and
+                (name==words[1] or name.endswith("."+words[1])),
+                "Incorrect Lean source location: "+name)
+        require(", ".join(results[name])==row["axioms"],"Incorrect dependencies: "+name)
     allowed = {"propext", "Classical.choice", "Quot.sound"}
     require(
         record["status"] == "PASS"
@@ -135,6 +162,13 @@ def main():
         generated == (LEAN / "Cases.lean").read_text("utf8"),
         "Python and Lean price certificates disagree",
     )
+    replay = subprocess.check_output(
+        [sys.executable, "-B", "-X", "utf8", "-W", "error", "lean/replay_cases.py"],
+        cwd=ROOT,env=env,text=True,encoding="utf8",
+    )
+    require(replay == (LEAN / "ReplayCases.lean").read_text("utf8"),
+            "Python and Lean Stage II arithmetic certificates disagree")
+    print("Regenerated Stage II arithmetic certificates.",flush=True)
     subprocess.run(
         [
             sys.executable,

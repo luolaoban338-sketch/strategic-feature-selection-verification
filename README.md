@@ -2,7 +2,9 @@
 
 ## [Lean 4 proof sources](lean/)
 
-[Reproduce the proofs](lean/README.md#replay-the-proofs) · [246 declarations](lean/Lean_results.tsv) · [Axiom audit](lean/Lean_axioms.log) · [Build record](lean/Lean_run.json)
+[Reproduce the proofs](lean/README.md#replay-the-proofs) · [387 declarations](lean/Lean_results.tsv) · [Axiom audit](lean/Lean_axioms.log) · [Build record](lean/Lean_run.json)
+
+**[Stage II proof guide](lean/README.md#stage-ii-code-and-proofs)** · [Threshold recovery](lean/ReplayBridge.lean#L19) · [e-Holm](lean/JointDecision.lean#L208) · [Fallback](lean/Fallback.lean#L230) · [Finite-budget power ceiling](lean/PowerCeiling.lean#L205)
 
 | Result | Open the Lean source | What Lean checks | Reproduce |
 |---|---|---|---|
@@ -10,7 +12,7 @@
 | **Theorem 1** | [Safety.lean](lean/foundation/Safety.lean#L18) · [Holm](lean/Revision.lean#L321) | Anytime false approval control with predictable bets and an almost-sure score cap under the conditional null. Repeated Holm control follows from local anytime bounds. | [Steps and scope](lean/README.md#theorem-1) |
 | **Theorem 2** | [Bridge.lean](lean/foundation/Bridge.lean#L151) · [Detection radius](lean/foundation/Detection.lean#L571-L576) | Finite-sample power of the historical rule for one candidate and one cost, given the sampling, moment, budget split and gap conditions. | [Steps and scope](lean/README.md#theorem-2) |
 
-The [17 modules](lean/) verify selected mathematical results. The audit does not cover the entire proof companion, all higher-order asymptotics or the Python implementation.
+The [25 modules](lean/) verify mathematical statements, including the new Stage II algorithms under explicit arithmetic and statistical assumptions. Lean also checks [27 arithmetic examples from Python](lean/ReplayCases.lean). The audit leaves the Python interpreter, numerical libraries, machine rounding and complete experimental pipeline outside the formal proof.
 
 ## [Stage II benchmark](STAGE_TWO.md)
 

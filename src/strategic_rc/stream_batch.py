@@ -378,6 +378,8 @@ def _refine(design,lo,hi,actions,rate,lower,upper):
         for i,value in enumerate(_rational_prefixes(design,lo,hi,actions,rate,row,last)):
             if mask[i]:
                 lower[row,i] = max(lower[row,i],_floor_balance(value))
+    if np.any(lower>upper):
+        raise ArithmeticError("rechecked lower bound exceeds the upper screen")
     return crossed
 
 

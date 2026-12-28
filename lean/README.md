@@ -2,7 +2,30 @@
 
 [Proposition 1](#proposition-1) · [Theorem 1](#theorem-1) · [Theorem 2](#theorem-2) · [Replay the proofs](#replay-the-proofs) · [Repository home](../README.md)
 
-Each theorem link opens its statement. Check the local `variable` declarations above it for shared assumptions. The proof follows `:= by` or `:=`. The [declaration index](Lean_results.tsv) lists the module, source line, full Lean name and axioms for each of the 246 audited theorems and lemmas. The page references below follow *Certifying risk in strategic regression*. Page references use Arabic numerals. The [foundation record](foundation/Lean_run.json) retains the hashes of the original audit copies. The revised manuscripts keep the same page boundaries. The [current replay](Lean_run.json) checks the Lean sources independently of the manuscripts.
+Each theorem link opens its statement. Check the local `variable` declarations above it for shared assumptions. The [declaration index](Lean_results.tsv) lists the module, source line, full Lean name and axioms for each of the 387 audited theorems and lemmas. The page references below follow *Certifying risk in strategic regression*. The [foundation record](foundation/Lean_run.json) retains the original source identities. The [current replay](Lean_run.json) checks the Lean files independently of the manuscripts.
+
+## Stage II code and proofs
+
+The eight new modules add 141 declarations. The 27 fixed arithmetic checks are included in that count. Start with [ReplayBridge](ReplayBridge.lean) for the links between the algorithms, then check the premises of each underlying result.
+
+| Code | Lean result | Meaning |
+|---|---|---|
+| [Normalized scores and two passes](../src/strategic_rc/stream_batch.py) | [Normalization](WealthBounds.lean#L65), [prefix bounds](WealthBounds.lean#L131), [largest squares](WealthBounds.lean#L206), [residual sums](WealthBounds.lean#L320), [stake test](WealthBounds.lean#L372) | Directed operations enclose a product prefix. Keeping the largest squares and a separate residual sum gives the exact truncated-square feasibility criterion when the slot count exceeds the radius. |
+| [Precision recheck](../src/strategic_rc/stream_batch.py) | [First eligible threshold](Threshold.lean#L14), [two lower certificates](Threshold.lean#L37), [exact passage](ReplayBridge.lean#L19), [floor gap](Threshold.lean#L91) | At a registered representable level, rounding the recheck down retains any crossing established by either lower certificate. Exact fallback on the same enclosed product recovers its passage event at every deadline. |
+| [First family decision](../scripts/run_benchmarks.py) | [Monotone screen](JointDecision.lean#L25), [first passage](JointDecision.lean#L130), [Fallback first set](ReplayBridge.lean#L57) | A comparison of whole rejection sets can skip a redundant recheck. With exact resolution on disputed looks, both the charged prefix and the complete first rejection set agree. |
+| [e-Holm](../src/strategic_rc/multiple_test.py) | [Closure](Revision.lean#L359), [screen cap](JointDecision.lean#L63), [crossing inequality](JointDecision.lean#L143), [anytime FWER](JointDecision.lean#L208) | At each look the current lower bounds are dominated by the true-null witness processes. Summing those nonnegative supermartingales gives the crossing bound, even with dependence. Separate running maxima are ineligible here. |
+| [Fallback](../src/strategic_rc/multiple_test.py) | [Forward graphs](Fallback.lean#L230), [chain](Fallback.lean#L279), [screen](Fallback.lean#L302), [joint transfer example](Fallback.lean#L338), [screened FWER](ReplayBridge.lean#L67) | A first false rejection has a witness under deterministic routed budgets whose sum is bounded by the initial level. This uses a locked order and locally anytime-valid p-values at fixed levels. The chain uses reciprocal peaks and forwards the entire released budget. |
+| [Finite-budget power](../src/strategic_rc/power.py) | [Passage bound](PowerCeiling.lean#L205), [upward rounding](PowerCeiling.lean#L368), [covered passage](ReplayBridge.lean#L89), [cost coverage](PowerCeiling.lean#L238) | The upper bound also applies to a conservative approval over cells via one fixed witness. The numerical calculation preserves the upper bound through both caps and repeated squaring. |
+| [Selection and reporting](../scripts/summarize_stage2.py) | [Tolerance boundary and minimax gate](Threshold.lean#L98), [paired contrasts and risk accounting](Accounting.lean) | Deterministic equal-stratum and discordance identities, the sign of recovery with a positive denominator, counting any erroneous approval and charging the pilot once. These do not validate statistical assumptions about empirical standard errors. |
+| [Python generator](replay_cases.py) | [Exact replay statements](ReplayCases.lean) | The kernel independently evaluates rational inequalities for observations on both sides of a threshold, underflow recovery, cancellation, a two-candidate closed test, a three-node transfer and power outputs. |
+
+### Precision and statistical assumptions
+
+The numerical proofs model finite real operands and elementary operations with explicit directed bounds. They require the stated stake and score enclosures. A registered threshold must survive downward conversion for the exact passage conclusion. The family resolver compares rational values at disputed looks, including a transferred threshold of 80/3. In the benchmark, ONS and EB commit binary64 actions and the static account locks its rational rate. The historical and composite rechecks use finite-precision lower certificates. Even an exact product recheck cannot recover information lost when a score interval was widened.
+
+For the upper bound, condition on selection and fix a witness cost. Require positive scale $U$, integrable adapted scores bounded above by $U$, conditional mean at least $-Δ$ with $Δ≥0$, and predictable stakes between $0$ and $c/U$ with $0≤c<1$. If the first $m$ stakes vanish, passage by $n$ has probability at most $\min\{1,\alpha(1+cΔ/U)^{n-m}\}$ for $0≤m≤n$. The argument locks in one unit at the first crossing. It permits raw scores or one-sided clipping and needs no second moment. Set $m=0$ for betting from the first pair. A mixture can deduct only a common waiting period. This upper bound is separate from the sufficient detection condition in [Theorem 2](#theorem-2).
+
+The proof boundary includes the mathematical rules and the recorded arithmetic examples. Python control flow in general, CPython Decimal, NumPy, Numba, hardware rounding, nonfinite machine states, data acquisition, plotting and experimental outcomes retain software or empirical checks. The [build record](Lean_run.json) binds the checked obligations to source hashes. Hashes identify the revision and do not imply semantic equivalence.
 
 ## Proposition 1
 
@@ -53,7 +76,7 @@ Each theorem link opens its statement. Check the local `variable` declarations a
 
 ## Replay the proofs
 
-**One offline command checks all three results together.** The [replay script](check_lean.py) uses Git, Python 3.10 or later, Lean 4.24.0 and a built Mathlib checkout. It regenerates the small rational [certificate examples](Cases.lean) from the local source. No datasets, training runs or manuscript files are needed.
+**One offline command checks all three results together.** The [replay script](check_lean.py) uses Git, Python with the [repository dependencies](../requirements.txt), Lean 4.24.0 and a built Mathlib checkout. It regenerates the small rational [price certificates](Cases.lean) and [Stage II cases](ReplayCases.lean) from the local code. Install the Python requirements first. No datasets, training runs or manuscript files are needed.
 
 ### Prepare the environment
 
@@ -73,11 +96,11 @@ The replay reads existing compiled dependencies. It does not download the compil
 python -B -X utf8 lean/check_lean.py --home "PATH_TO_LEAN_HOME"
 ```
 
-The first output line prints the new build directory. The order of the 17 `kernel OK` lines can vary. A successful run exits with status zero and ends with
+The first output line prints the new build directory. The order of the 25 `kernel OK` lines can vary. A successful run exits with status zero and ends with
 
 ```text
 Kernel rejected all 32 invalid certificates
-Axiom audit OK 246 theorems and lemmas
+Axiom audit OK 387 theorems and lemmas
 ```
 
 Open `Axioms.log` in that **new build directory** and search for the declaration names listed under the result of interest. For example, in PowerShell, substitute the printed build directory below.
@@ -90,3 +113,7 @@ Select-String -LiteralPath (Join-Path $build "Axioms.log") -SimpleMatch -Pattern
 The script checks each audited declaration with `#print axioms` and permits only `propext`, `Classical.choice` and `Quot.sound`. Lean also checks that each of the [32 altered certificates](../examples/InvalidCertificates.lean) evaluates to false. Those examples are counted separately.
 
 Leave `--report` off to preserve the published evidence. The [Python test command](../scripts/verify.py) checks saved Lean records and runs deterministic software tests. A fresh Lean kernel check uses the command above.
+
+### Independent negative checks
+
+Run `python -B -X utf8 lean/check_mutations.py --home "PATH_TO_LEAN_HOME"` to replay the arithmetic examples with a single Lean worker and only Mathlib arithmetic tactics. The script alters eight claims in memory and requires an unsolved false goal at each affected theorem. An import failure, a syntax error or an unrelated failing theorem fails the check. This separate check changes no release files.

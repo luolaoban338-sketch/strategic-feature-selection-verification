@@ -135,6 +135,19 @@ def test_fallback_non_dyadic_transfer():
         assert joint_decision([[0.,-78.],[loss,x],[0.,0.]],"fallback")==(ids,2)
 
 
+@pytest.mark.parametrize("proc",["e_holm","fallback"])
+def test_invalid_screens_cannot_suppress_a_family_hit(proc):
+    a = np.array([[20.]])
+    for b in (np.array([[19.]]),np.array([[np.nan]])):
+        with pytest.raises(ValueError,match="upper screen"):
+            bench.family(a,a,proc,screens=(b,b),resolve=lambda *_:F(20))
+    b = np.array([[19.]])
+    with pytest.raises(ArithmeticError,match="upper screen"):
+        bench.family(b,b,proc,screens=(a,a),resolve=lambda *_:F(21))
+    inf = np.array([[np.inf]])
+    assert bench.family(b,b,proc,screens=(inf,inf),resolve=lambda *_:F(19))==((),1)
+
+
 def test_references_keep_oracles_separate_from_the_validation_gate():
     empirical = {"base":100,"fit":101,"other":110}
     test = {"base":40,"fit":55,"other":60}

@@ -110,12 +110,19 @@ def family(curr, peaks, proc, *, screens=None, resolve=None):
     All four rules are monotone in the evidence. Upper screens can request
     a prefix recheck but only certified lower bounds enter the decision.
     """
+    curr, peaks = np.asarray(curr), np.asarray(peaks)
+    if (curr.ndim!=2 or not all(curr.shape) or curr.shape!=peaks.shape or
+            not np.isfinite(curr).all() or not np.isfinite(peaks).all() or
+            np.any(curr<0) or np.any(peaks<1) or np.any(peaks<curr)):
+        raise ValueError("invalid current or peak evidence")
     m = len(curr)
     if (screens is None) != (resolve is None):
         raise ValueError("upper screens require a lower-bound resolver")
     use_peaks = proc!="e_holm"
     observed = peaks if use_peaks else curr
-    high = observed if screens is None else screens[int(use_peaks)]
+    high = observed if screens is None else np.asarray(screens[int(use_peaks)])
+    if high.shape!=observed.shape or not np.all(high>=observed):
+        raise ValueError("upper screen must enclose every reported lower bound")
     if proc == "fixed_sequence":
         possible = high[0] >= 20
     elif proc == "holm":
@@ -144,7 +151,11 @@ def family(curr, peaks, proc, *, screens=None, resolve=None):
             # Capping for this comparison also handles an infinite upper screen.
             upper = tuple(F(min(40*m,z)) for z in high[:,i])
             if take != decide(upper):
-                take = decide(tuple(max(z,resolve(k,int(i),use_peaks)) for k,z in enumerate(lower)))
+                revised = tuple(max(z,resolve(k,int(i),use_peaks)) for k,z in enumerate(lower))
+                for k,z in enumerate(revised):
+                    if np.isfinite(high[k,i]) and z>F(high[k,i]):
+                        raise ArithmeticError("rechecked evidence exceeds the upper screen")
+                take = decide(revised)
         if take:
             return take, int(i)+1
     return (), curr.shape[1]

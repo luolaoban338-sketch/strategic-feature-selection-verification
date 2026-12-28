@@ -2,6 +2,8 @@
 
 [Lean 源码与复现](lean/README.md) · [当前算法](src/strategic_rc/) · [Stage II 基准](STAGE_TWO.md) · [单元测试](tests/) · [分析 Notebook](notebooks/Stage_II.ipynb)
 
+**[Stage II 形式化核验](lean/README.md#stage-ii-code-and-proofs)** 包括[数值漏批复判](lean/ReplayBridge.lean#L19)、[e-Holm 联合控制](lean/JointDecision.lean#L208)、[Fallback 额度转移](lean/Fallback.lean#L230)和[有限预算功效上界](lean/PowerCeiling.lean#L205)。共 25 个模块、387 条定理和引理，其中有 27 条由实际 Python 输出生成的精确算术命题。通用证明有明确的舍入和抽样前提，未形式化验证浮点硬件、Python 解释器或研究实验。
+
 使用 Python 3.11 或更高版本。先安装依赖，再从仓库根目录运行。输入、实验记录和导出目录须相互独立，运行目录须为新路径。
 
 ```bash
